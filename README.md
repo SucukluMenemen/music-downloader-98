@@ -2,6 +2,20 @@
 
 Desktop app (Windows 98 look) that takes a Spotify or YouTube Music link — track, album or playlist — and downloads every song.
 
+![Downloads](docs/downloads_win98.png)
+
+| Your Spotify playlists | iPod (Rockbox) & smart playlists |
+|---|---|
+| ![Playlists](docs/playlists_win98.png) | ![iPod & Library](docs/library_win98.png) |
+| **Discover** (Wood theme) | **Settings** |
+| ![Discover](docs/discover_wood.png) | ![Settings](docs/settings_win98.png) |
+| **History** (Dark theme) | **80s Hi-Fi theme** |
+| ![History](docs/history_dark.png) | ![80s Hi-Fi](docs/downloads_hifi.png) |
+| **2007 Portable theme** | |
+| ![2007 Portable](docs/downloads_portable.png) | |
+
+*Screenshots use demo data.*
+
 **Start it:** double-click **Music Downloader 98** on the desktop (or run `pythonw app\main.py`).
 
 ## How a song is found
