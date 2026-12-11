@@ -5,6 +5,7 @@ import ctypes.wintypes as wt
 import glob
 import json
 import os
+import sys
 import shutil
 import threading
 
@@ -12,7 +13,10 @@ APP_NAME = "Music Downloader 98"
 DATA_DIR = os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "MusicDownloader98")
 SETTINGS_FILE = os.path.join(DATA_DIR, "settings.json")
 LOG_FILE = os.path.join(DATA_DIR, "app.log")
+os.makedirs(DATA_DIR, exist_ok=True)
 PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+# The packaged .exe keeps its helper programs (aria2c, ffmpeg, deno) in a "tools" folder next to it.
+TOOLS_DIR = os.path.join(os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else PROJECT_DIR, "tools")
 
 SECRET_KEYS = ("slsk_password", "spotify_client_secret", "spotify_refresh_token")
 
@@ -164,12 +168,14 @@ class Settings:
     def aria2c(self) -> str | None:
         cands = [self["aria2c_path"], shutil.which("aria2c")]
         cands += glob.glob(os.path.join(PROJECT_DIR, "aria2-*", "aria2c.exe"))
+        cands += glob.glob(os.path.join(TOOLS_DIR, "**", "aria2c.exe"), recursive=True)
         return next((c for c in cands if c and os.path.isfile(c)), None)
 
     def ffmpeg_dir(self) -> str | None:
         cands = [self["ffmpeg_path"], shutil.which("ffmpeg")]
         local = os.environ.get("LOCALAPPDATA", "")
         cands += glob.glob(os.path.join(local, "Microsoft", "WinGet", "Packages", "Gyan.FFmpeg*", "*", "bin", "ffmpeg.exe"))
+        cands += glob.glob(os.path.join(TOOLS_DIR, "**", "ffmpeg.exe"), recursive=True)
         for c in cands:
             if c and os.path.isfile(c):
                 return os.path.dirname(c)
@@ -181,6 +187,7 @@ class Settings:
         local = os.environ.get("LOCALAPPDATA", "")
         cands = [shutil.which("deno")]
         cands += glob.glob(os.path.join(local, "Microsoft", "WinGet", "Packages", "DenoLand.Deno*", "deno.exe"))
+        cands += glob.glob(os.path.join(TOOLS_DIR, "**", "deno.exe"), recursive=True)
         return next((c for c in cands if c and os.path.isfile(c)), None)
 
     def telluride(self) -> str | None:

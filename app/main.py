@@ -5,11 +5,14 @@ import subprocess
 import sys
 import threading
 
+FROZEN = getattr(sys, "frozen", False)       # running as the packaged .exe
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 # pythonw.exe has no console: give libraries somewhere to print
 if sys.stdout is None or sys.stderr is None:
-    _sink = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "console.log"), "w", encoding="utf-8", buffering=1)
+    _logdir = os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "MusicDownloader98") if FROZEN else os.path.dirname(os.path.abspath(__file__))
+    os.makedirs(_logdir, exist_ok=True)
+    _sink = open(os.path.join(_logdir, "console.log"), "w", encoding="utf-8", buffering=1)
     sys.stdout = sys.stdout or _sink
     sys.stderr = sys.stderr or _sink
 
@@ -22,7 +25,7 @@ import webview  # noqa: E402
 from musicdl.config import APP_NAME, LOG_FILE  # noqa: E402
 from musicdl.engine import Engine  # noqa: E402
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+HERE = sys._MEIPASS if FROZEN else os.path.dirname(os.path.abspath(__file__))
 
 
 class Api:
@@ -249,6 +252,21 @@ class Api:
         except Exception as ex:
             return {"ok": False, "error": str(ex)}
 
+    def install_helpers(self):
+        """Install the free helpers the app needs (ffmpeg, Deno) with Windows' own winget."""
+        s = self._e.s
+        need = [pkg for pkg, ok in (("Gyan.FFmpeg", s.ffmpeg_dir()), ("DenoLand.Deno", s.deno())) if not ok]
+        if not need:
+            return {"ok": True, "msg": "Everything is already installed."}
+        try:
+            for pkg in need:
+                subprocess.run(["winget", "install", "-e", "--id", pkg, "--accept-source-agreements", "--accept-package-agreements"],
+                               creationflags=0x08000000, timeout=900)
+        except Exception as ex:
+            return {"ok": False, "msg": f"Couldn't install ({ex}). Install them by hand: winget install Gyan.FFmpeg DenoLand.Deno"}
+        ok = bool(s.ffmpeg_dir() and s.deno())
+        return {"ok": ok, "msg": "Installed." if ok else "Installed, but not found yet: restart the app."}
+
     def resize(self, w, h):
         self._window.resize(max(720, int(w)), max(480, int(h)))
 
@@ -286,7 +304,7 @@ def _taskbar_identity(window):
         hwnd = window.native.Handle.ToInt64()
         store = propsys.SHGetPropertyStoreForWindow(hwnd, propsys.IID_IPropertyStore)
         ico = os.path.join(HERE, "ui", "icon.ico")
-        cmd = f'"{sys.executable.replace("python.exe", "pythonw.exe")}" "{os.path.join(HERE, "main.py")}"'
+        cmd = f'"{sys.executable}"' if FROZEN else f'"{sys.executable.replace("python.exe", "pythonw.exe")}" "{os.path.join(HERE, "main.py")}"'
         for key, val in ((pscon.PKEY_AppUserModel_ID, "MusicDownloader98.App"),
                          (pscon.PKEY_AppUserModel_RelaunchCommand, cmd),
                          (pscon.PKEY_AppUserModel_RelaunchDisplayNameResource, APP_NAME),

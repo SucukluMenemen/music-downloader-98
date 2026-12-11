@@ -175,6 +175,8 @@
             <label>FrostWire telluride</label><input id="s-telluride_path" type="text">
           </div>
           <div id="found" class="hint"></div>
+          <div class="row" id="helpers-row" hidden><button onclick="installHelpers(this)">Install missing helpers (ffmpeg, Deno)</button>
+            <span class="hint">Free programs the app needs to convert YouTube audio. Installed with Windows' winget.</span></div>
         </fieldset>
         <div class="row right"><button class="default" onclick="saveSettings()">OK, save</button></div>
       </div>

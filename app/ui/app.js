@@ -273,6 +273,8 @@ async function loadSettings() {
   }
   $("sp-state").textContent = s._spotify_logged_in ? "Logged in." : s.spotify_client_id ? "Not logged in." : "";
   const f = s._found;
+  $("helpers-row").hidden = !!(f.ffmpeg && f.deno);
+  if (!(f.ffmpeg && f.deno) && !sessionStorage.helpersAsked) { sessionStorage.helpersAsked = 1; setTimeout(() => tab("settings"), 500); }
   $("found").innerHTML = `Found: aria2c ${f.aria2c ? "&#10003;" : "&#10007; missing"} &nbsp; ffmpeg ${f.ffmpeg ? "&#10003;" : "&#10007; missing"} &nbsp; FrostWire ${f.telluride ? "&#10003;" : "&#10007; missing"} &nbsp; Deno (YouTube helper) ${f.deno ? "&#10003;" : "&#10007; missing"}`;
 }
 
@@ -557,4 +559,11 @@ async function addMySpotify() {
   const picks = [...document.querySelectorAll("#my-spotify input:checked:not(:disabled)")].map((i) => i.dataset.url);
   for (const u of picks) await api("add", u);
   if (picks.length) { mySpotify(); tab("downloads"); }
+}
+
+async function installHelpers(btn) {
+  btn.disabled = true; btn.textContent = "Installing... (a few minutes)";
+  const r = await api("install_helpers");
+  btn.textContent = r ? r.msg : "Failed"; btn.disabled = false;
+  loadSettings();
 }

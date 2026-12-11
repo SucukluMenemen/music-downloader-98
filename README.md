@@ -2,6 +2,11 @@
 
 Desktop app (Windows 98 look) that takes a Spotify or YouTube Music link — track, album or playlist — and downloads every song.
 
+## Download
+Get **MusicDownloader98-win64.zip** from [Releases](../../releases/latest), unzip it anywhere and double-click
+`MusicDownloader98.exe`. No Python needed. aria2c is included; if ffmpeg or Deno are missing, the app offers a
+button in Settings that installs them with winget.
+
 ![Downloads](docs/downloads_win98.png)
 
 | Your Spotify playlists | iPod (Rockbox) & smart playlists |
