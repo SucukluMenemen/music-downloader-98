@@ -5,6 +5,7 @@ import ctypes
 import os
 import shutil
 import string
+import unicodedata
 
 AUDIO_EXT = (".mp3", ".flac", ".m4a", ".ogg", ".opus", ".wav")
 
@@ -52,8 +53,34 @@ def playlist_songs(playlists_dir):
     return out
 
 
+def clean(name):
+    """Rockbox's fonts have no emoji: drop emoji/symbols (keeps letters like ç ş ğ ı ö é)."""
+    out = "".join(c for c in name if ord(c) <= 0xFFFF and unicodedata.category(c) not in ("So", "Cs", "Co", "Cn")
+                  and c not in "\u200d\ufe0f\ufe0e")
+    out = " ".join(out.split()).strip(" .-_")
+    return out or "Untitled"
+
+
+def _rel(library, src):
+    """Path on the iPod, relative to its Music folder, with emoji removed from every part."""
+    parts = os.path.relpath(src, library).split(os.sep)
+    parts = [clean(os.path.splitext(x)[0]) + os.path.splitext(x)[1] if i == len(parts) - 1 else clean(x)
+             for i, x in enumerate(parts)]
+    return os.path.join(*parts)
+
+
 def _ipod_path(library, drive, src):
-    return os.path.join(drive, "Music", os.path.relpath(src, library))
+    return os.path.join(drive, "Music", _rel(library, src))
+
+
+def _ipod_playlists(drive):
+    """{clean name: [file names on the iPod]} of the playlists already on it."""
+    d = os.path.join(drive, "Playlists")
+    out = {}
+    for n in os.listdir(d) if os.path.isdir(d) else []:
+        if n.lower().endswith((".m3u8", ".m3u")):
+            out.setdefault(clean(os.path.splitext(n)[0]), []).append(n)
+    return out
 
 
 def plan(library, playlists_dir, drive):
@@ -78,8 +105,7 @@ def plan(library, playlists_dir, drive):
             if n.lower().endswith(AUDIO_EXT):
                 ipod_songs[os.path.normcase(p)] = p
     free = shutil.disk_usage(drive).free
-    pl_on_ipod = {os.path.splitext(n)[0] for n in os.listdir(os.path.join(drive, "Playlists"))
-                  if n.lower().endswith((".m3u8", ".m3u"))} if os.path.isdir(os.path.join(drive, "Playlists")) else set()
+    pl_on_ipod = _ipod_playlists(drive)
     lists, in_lists = [], set()
     for name, songs in playlist_songs(playlists_dir).items():
         songs = [s for s in songs if os.path.exists(s)]
@@ -91,7 +117,7 @@ def plan(library, playlists_dir, drive):
         lists.append({"name": name, "count": len(songs), "size": sum(r["size"] for r in rows),
                       "on": sum(r["state"] == "on" for r in rows), "copy": sum(r["state"] != "on" for r in rows),
                       "copy_size": sum(r["size"] for r in rows if r["state"] != "on"),
-                      "on_ipod": name in pl_on_ipod, "songs": rows})
+                      "on_ipod": clean(name) in pl_on_ipod, "songs": rows})
     loose = [f for f in songs_all if os.path.normcase(f) not in in_lists]
     loose_rows = [{"name": os.path.splitext(os.path.basename(f))[0], "folder": os.path.basename(os.path.dirname(os.path.dirname(f))),
                    "state": state[os.path.normcase(f)], "size": os.path.getsize(f), "key": os.path.normcase(f)} for f in loose]
@@ -103,8 +129,8 @@ def plan(library, playlists_dir, drive):
             "loose": {"count": len(loose_rows), "on": sum(r["state"] == "on" for r in loose_rows),
                       "copy": sum(r["state"] != "on" for r in loose_rows), "size": sum(r["size"] for r in loose_rows),
                       "copy_size": sum(r["size"] for r in loose_rows if r["state"] != "on"), "songs": loose_rows},
-            "extra": extra, "only_on_ipod_playlists": [{"name": n, "count": _count(os.path.join(drive, "Playlists"), n)}
-                                                       for n in sorted(pl_on_ipod - {l["name"] for l in lists})]}
+            "extra": extra, "only_on_ipod_playlists": [{"name": n, "count": _count(os.path.join(drive, "Playlists"), os.path.splitext(pl_on_ipod[n][0])[0])}
+                                                       for n in sorted(set(pl_on_ipod) - {clean(l["name"]) for l in lists})]}
 
 
 def _count(folder, name):
@@ -154,7 +180,7 @@ def sync(library, playlists_dir, drive, log, progress=lambda **k: None, delete_e
         files = [f for f in files if os.path.normcase(f) in chosen]
     need = []
     for src in files:
-        dst = os.path.join(dest_root, os.path.relpath(src, library))
+        dst = _ipod_path(library, drive, src)
         if not _same(src, dst):
             need.append((src, dst))
     free = shutil.disk_usage(drive).free
@@ -180,12 +206,18 @@ def sync(library, playlists_dir, drive, log, progress=lambda **k: None, delete_e
             _copy(src, dst, cancelled, on_bytes)
         except InterruptedError:
             break
+        raw = os.path.join(dest_root, os.path.relpath(src, library))
+        if raw != dst and os.path.exists(raw):    # older copy with emoji in its path
+            try:
+                os.remove(raw)
+            except OSError:
+                pass
         if is_song:
             copied += 1
             progress(done=copied)
     deleted = 0
     if delete_extra and not cancelled():
-        keep = {os.path.normcase(os.path.join(dest_root, os.path.relpath(s, library))) for s in files}
+        keep = {os.path.normcase(_ipod_path(library, drive, s)) for s in files}
         for dirpath, dirs, names in os.walk(dest_root):
             for n in names:
                 p = os.path.join(dirpath, n)
@@ -193,9 +225,9 @@ def sync(library, playlists_dir, drive, log, progress=lambda **k: None, delete_e
                     os.remove(p)
                     deleted += 1
     for name in drop_playlists if not cancelled() else ():      # playlists taken off the iPod
-        for ext in (".m3u8", ".m3u"):
+        for old in _ipod_playlists(drive).get(clean(name), []):
             try:
-                os.remove(os.path.join(drive, "Playlists", name + ext))
+                os.remove(os.path.join(drive, "Playlists", old))
             except OSError:
                 pass
     if playlists_dir and os.path.isdir(playlists_dir) and not cancelled():
@@ -221,7 +253,19 @@ def _playlists(library, playlists_dir, drive, only=None):
             if line and not line.startswith("#"):
                 p = line if os.path.isabs(line) else os.path.abspath(os.path.join(playlists_dir, line))
                 if os.path.normcase(p).startswith(lib):
-                    line = "/Music/" + os.path.relpath(p, library).replace("\\", "/")
+                    line = "/Music/" + _rel(library, p).replace("\\", "/")
+            elif line.startswith("#PLAYLIST:"):
+                line = "#PLAYLIST:" + clean(line[10:])
+            elif line.startswith("#EXTINF:") and "," in line:
+                head, text = line.split(",", 1)
+                line = head + "," + clean(text)
             out.append(line)
-        with open(os.path.join(out_dir, os.path.splitext(name)[0] + ".m3u8"), "w", encoding="utf-8", newline="\n") as f:
+        target = clean(os.path.splitext(name)[0]) + ".m3u8"
+        for old in _ipod_playlists(drive).get(clean(os.path.splitext(name)[0]), []):
+            if old != target:                   # an older copy with emoji in its name
+                try:
+                    os.remove(os.path.join(out_dir, old))
+                except OSError:
+                    pass
+        with open(os.path.join(out_dir, target), "w", encoding="utf-8", newline="\n") as f:
             f.write("\n".join(out) + "\n")
