@@ -269,3 +269,27 @@ def _playlists(library, playlists_dir, drive, only=None):
                     pass
         with open(os.path.join(out_dir, target), "w", encoding="utf-8", newline="\n") as f:
             f.write("\n".join(out) + "\n")
+
+
+def eject(drive):
+    """Safely remove the iPod, like 'Eject' in Explorer. Returns (ok, message)."""
+    import time
+    import pythoncom
+    import win32com.client
+    letter = drive.rstrip("\\/")
+    if not os.path.isdir(letter + "\\"):
+        return True, f"{letter} is already gone, so it's safe to unplug."
+    pythoncom.CoInitialize()
+    try:
+        item = win32com.client.Dispatch("Shell.Application").Namespace(17).ParseName(letter + "\\")
+        if item is None:
+            return False, f"Windows doesn't see {letter}."
+        item.InvokeVerb("Eject")
+    finally:
+        pythoncom.CoUninitialize()
+    for _ in range(40):                          # Windows ejects in the background
+        time.sleep(0.25)
+        if not os.path.isdir(letter + "\\"):
+            return True, f"iPod ejected. You can unplug it now."
+    return False, ("Windows couldn't eject the iPod because something is still using it. Close any Explorer "
+                   "window or player showing the iPod and try again.")

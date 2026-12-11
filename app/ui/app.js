@@ -450,7 +450,8 @@ function ipodWatch() {
     const r = t.result || {};
     $("ipod-state").textContent = r.error ? "Failed: " + r.error
       : `${r.cancelled ? "Stopped" : "Done"} (${r.drive}): ${r.copied} song(s) copied (${gb(r.bytes || 0)}) in ${mmss(r.seconds || 0)}, ` +
-        `${r.kept} already there${r.deleted ? ", " + r.deleted + " removed" : ""}.` + (r.cancelled ? " Nothing half-copied was left behind." : "");
+        `${r.kept} already there${r.deleted ? ", " + r.deleted + " removed" : ""}.` + (r.cancelled ? " Nothing half-copied was left behind." : "") +
+        (r.error ? "" : " You can eject the iPod now.");
   }, 700);
 }
 function fixLibrary() {
@@ -671,4 +672,11 @@ async function installHelpers(btn) {
   const r = await api("install_helpers");
   btn.textContent = r ? r.msg : "Failed"; btn.disabled = false;
   loadSettings();
+}
+
+async function ipodEject() {
+  $("ipod-pick").hidden = true;
+  $("ipod-state").textContent = "Ejecting...";
+  const r = await api("ipod_eject", window._ipodPlan ? window._ipodPlan.drive : null);
+  $("ipod-state").textContent = r ? r.msg : "Failed";
 }

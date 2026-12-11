@@ -985,6 +985,13 @@ class Engine:
                     "seconds": round(time.time() - self.tool["started"]), "bytes": self.tool.get("bytes", 0)}
         return self._run_tool(f"Syncing iPod {drive}", run)
 
+    def ipod_eject(self, drive=None):
+        if self.tool["running"] and "iPod" in self.tool.get("name", ""):
+            return {"ok": False, "msg": "Wait for the sync to finish (or cancel it) first."}
+        ok, msg = ipod.eject(self._drive(drive))
+        self.log(msg)
+        return {"ok": ok, "msg": msg}
+
     def bad_files(self):
         """Look for cut-off, silent and fake-high-bitrate songs."""
         def run():

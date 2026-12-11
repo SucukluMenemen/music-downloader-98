@@ -93,6 +93,12 @@ class Api:
         except Exception as ex:
             return {"error": str(ex)}
 
+    def ipod_eject(self, drive=None):
+        try:
+            return self._e.ipod_eject(drive)
+        except Exception as ex:
+            return {"ok": False, "msg": str(ex)}
+
     def ipod_plan(self, drive=None):
         try:
             return self._e.ipod_plan(drive)
