@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Music Downloader 98</title>
+<link rel="stylesheet" href="win98.css">
+<link rel="stylesheet" href="themes.css">
+</head>
+<body data-theme="win98">
+<div class="window" id="main">
+  <div class="title-bar pywebview-drag-region" ondblclick="api('toggle_maximize')">
+    <div class="title-bar-text pywebview-drag-region"><span class="app-icon">&#9835;</span> Music Downloader 98</div>
+    <div class="title-bar-controls">
+      <button aria-label="Minimize" onclick="api('minimize')"></button>
+      <button aria-label="Maximize" onclick="api('toggle_maximize')"></button>
+      <button aria-label="Close" onclick="api('close')"></button>
+    </div>
+  </div>
+
+  <div class="menubar">
+    <div class="menu"><u>F</u>ile
+      <div class="menu-items">
+        <div onclick="api('open_folder')">Open download folder</div>
+        <div onclick="api('clear_finished')">Clear finished</div>
+        <hr>
+        <div onclick="api('close')">Exit</div>
+      </div>
+    </div>
+    <div class="menu"><u>V</u>iew
+      <div class="menu-items">
+        <div onclick="tab('downloads')">Downloads</div>
+        <div onclick="tab('settings')">Settings</div>
+        <div onclick="tab('playlists')">Playlists</div>
+        <div onclick="tab('history')">History</div>
+        <div onclick="tab('log')">Log</div>
+        <hr>
+        <div onclick="setTheme('win98')">Theme: Windows 98</div>
+        <div onclick="setTheme('wood')">Theme: Wood</div>
+        <div onclick="setTheme('portable')">Theme: 2007 Portable</div>
+        <div onclick="setTheme('hifi')">Theme: 80s Hi-Fi</div>
+        <div onclick="setTheme('dark')">Theme: Dark</div>
+      </div>
+    </div>
+    <div class="menu"><u>T</u>ools
+      <div class="menu-items">
+        <div onclick="syncAll()">Sync all saved playlists</div>
+        <div onclick="upgrade('mp3')">Upgrade to real 320 kbps MP3s (Soulseek)</div>
+        <div onclick="upgrade('flac')">Upgrade MP3s to FLAC (Soulseek)</div>
+        <hr>
+        <div onclick="tab('library');ipodSync()">Sync to iPod (Rockbox)</div>
+        <div onclick="tab('library');findDupes()">Find duplicate songs</div>
+        <div onclick="tab('library');fixLibrary()">Add volume levelling + lyrics to existing songs</div>
+        <div onclick="tab('library');badFiles()">Check for bad songs (cut off, silent, fake 320)</div>
+        <div onclick="tab('library');api('smart_playlists')">Rebuild smart playlists</div>
+        <div onclick="tab('discover');discover()">Discover new music</div>
+      </div>
+    </div>
+    <div class="menu"><u>H</u>elp
+      <div class="menu-items">
+        <div onclick="api('open_log')">Open log file</div>
+        <div onclick="document.getElementById('about').showModal()">About Music Downloader 98</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="toolbar">
+    <label for="url">Address</label>
+    <input id="url" type="text" placeholder="Paste Spotify or YouTube Music links (track, album or playlist). Several at once? Separate them with spaces." spellcheck="false">
+    <button id="go" class="default">Download</button>
+    <button id="single-btn" onclick="toggleSingle()">Show as one list</button>
+    <button id="pause-all" onclick="api('pause', null, !this.dataset.on).then(refresh)">Pause all</button>
+  </div>
+
+  <menu role="tablist">
+    <li role="tab" data-tab="downloads" aria-selected="true"><a>Downloads</a></li>
+    <li role="tab" data-tab="settings"><a>Settings</a></li>
+    <li role="tab" data-tab="playlists"><a>Playlists</a></li>
+    <li role="tab" data-tab="history"><a>History</a></li>
+    <li role="tab" data-tab="library"><a>iPod &amp; Library</a></li>
+    <li role="tab" data-tab="discover"><a>Discover</a></li>
+    <li role="tab" data-tab="log"><a>Log</a></li>
+  </menu>
+
+  <div class="window-body tab-body">
+    <!-- DOWNLOADS -->
+    <section id="tab-downloads" class="tab-pane">
+      <div id="jobs" class="sunken scroll"></div>
+    </section>
+
+    <!-- SETTINGS -->
+    <section id="tab-settings" class="tab-pane" hidden>
+      <div class="scroll settings">
+        <fieldset>
+          <legend>Download folder</legend>
+          <div class="row"><input id="s-output_dir" type="text" class="grow"><button onclick="browse()">Browse...</button><button onclick="api('open_folder')">Open</button></div>
+          <div class="row"><label for="s-quality_pref">Quality from Soulseek</label>
+            <select id="s-quality_pref">
+              <option value="best_mp3">Best MP3: real MP3 320, else FLAC made into MP3, else a lower real MP3</option>
+              <option value="mp3_320_only">MP3 320 kbps only</option>
+              <option value="mp3_first">MP3 320 kbps first, else FLAC or 256 kbps MP3</option>
+              <option value="flac_first">FLAC first, else MP3 320 kbps</option>
+              <option value="flac_only">FLAC only</option>
+              <option value="fastest">Any good quality, whichever starts fastest</option>
+            </select><span class="hint">If Soulseek has nothing that fits, the song comes from YouTube.</span></div>
+          <div class="row"><label>Lowest real MP3 to accept</label><input id="s-slsk_min_mp3_kbps" type="number" min="128" max="320" class="num"><span class="hint">kbps</span>
+            <input type="checkbox" id="s-flac_to_mp3"><label for="s-flac_to_mp3">Turn FLACs into MP3 at</label>
+            <select id="s-flac_mp3_kbps"><option value="320">320 kbps</option><option value="256">256 kbps</option><option value="192">192 kbps</option></select>
+            <span class="hint">(not in the FLAC modes)</span></div>
+        </fieldset>
+
+        <fieldset>
+          <legend>Playlists for MusicBee / iPod</legend>
+          <div class="row"><label for="s-auto_sync_hours">Auto-sync saved playlists every</label><input id="s-auto_sync_hours" type="number" min="0" max="168" class="num"><span class="hint">hours while the app is open (0 = off). Only new songs download.</span></div>
+          <div class="row"><label for="s-wishlist_days">Wishlist: retry Soulseek for YouTube songs every</label><input id="s-wishlist_days" type="number" min="0" max="60" class="num"><span class="hint">days (0 = off). A real copy replaces the YouTube one in place.</span></div>
+          <div class="row"><input type="checkbox" id="s-smart_playlists"><label for="s-smart_playlists">Smart playlists (recently added, never played, most played, decades, genres)</label></div>
+          <div class="row"><input type="checkbox" id="s-follow_enabled"><label for="s-follow_enabled">Follow artists: download their new releases (checked daily)</label></div>
+          <div class="row"><label for="s-follow_artists">Artists to follow</label><input id="s-follow_artists" type="text" class="grow" placeholder="Massive Attack, Portishead, ..."></div>
+          <div class="row"><input type="checkbox" id="s-replaygain"><label for="s-replaygain">Volume levelling: add ReplayGain + iPod Sound Check to every song</label></div>
+          <div class="row"><input type="checkbox" id="s-lyrics"><label for="s-lyrics">Lyrics: embed lyrics (from lrclib.net) so they show on the player</label></div>
+          <div class="row"><input type="checkbox" id="s-sync_on_start"><label for="s-sync_on_start">When the app opens, sync all saved playlists (get newly added songs)</label></div>
+          <div class="row"><input type="checkbox" id="s-write_playlists"><label for="s-write_playlists">Write a playlist file (.m3u8) for every album and playlist</label></div>
+          <div class="row"><label>Also copy it to</label><input id="s-playlist_dir" type="text" class="grow"></div>
+          <p class="hint">MusicBee lists playlist files in its Playlists folder, so they appear there automatically for iPod sync.</p>
+        </fieldset>
+
+        <fieldset>
+          <legend>Sources (tried in this order)</legend>
+          <div class="row"><input type="checkbox" id="s-use_soulseek"><label for="s-use_soulseek">1. Soulseek</label></div>
+          <div class="row"><input type="checkbox" id="s-use_youtube"><label for="s-use_youtube">2. YouTube, downloaded with aria2c</label></div>
+          <div class="row"><input type="checkbox" id="s-use_frostwire"><label for="s-use_frostwire">3. FrostWire (telluride), if YouTube fails</label></div>
+          <div class="row"><label>Soulseek downloads at the same time</label><input id="s-parallel_downloads" type="number" min="1" max="8" class="num">
+            <label>YouTube downloads at the same time</label><input id="s-youtube_parallel" type="number" min="1" max="8" class="num"><span class="hint">(restart to apply)</span></div>
+          <div class="row"><label for="s-youtube_mp3_kbps">YouTube songs saved as</label>
+            <select id="s-youtube_mp3_kbps"><option value="auto">Match YouTube's quality (recommended, never upscaled)</option><option value="128">MP3 128 kbps (smallest)</option><option value="192">MP3 192 kbps</option>
+              <option value="256">MP3 256 kbps</option><option value="320">MP3 320 kbps (bigger, no better)</option></select>
+            <span class="hint">YouTube's audio is about 130 kbps, so a higher MP3 bitrate only makes the file bigger.</span></div>
+          <div class="row"><label>Max download speed</label><input id="s-max_download_kbps" type="number" min="0" class="num"><span class="hint">KB/s (0 = no limit). Soulseek and YouTube are each held to it.</span></div>
+        </fieldset>
+
+        <fieldset>
+          <legend>Soulseek account</legend>
+          <div class="warn"><span class="icon-warn">!</span>Soulseek allows one login per account. Close Nicotine+ and SoulseekQt while this app is connected, or one of them gets logged out.</div>
+          <div class="grid">
+            <label for="s-slsk_username">Username</label><input id="s-slsk_username" type="text" autocomplete="off">
+            <label for="s-slsk_password">Password</label><input id="s-slsk_password" type="password" autocomplete="new-password">
+            <label for="s-slsk_listen_port">Listening port</label><input id="s-slsk_listen_port" type="number" class="num">
+          </div>
+          <div class="row"><label>Give up on a user who hasn't started after</label><input id="s-slsk_start_seconds" type="number" min="5" class="num"><span class="hint">s</span></div>
+          <div class="row"><label>Go to YouTube after</label><input id="s-slsk_max_queued" type="number" min="1" class="num"><span class="hint">users kept the song queued</span></div>
+          <div class="row"><label>Switch user if slower than</label><input id="s-slsk_min_speed_kbps" type="number" class="num"><span class="hint">KB/s (checked after 20 s; 0 = never)</span></div>
+          <div class="row"><input type="checkbox" id="s-slsk_share_downloads"><label for="s-slsk_share_downloads">Share my download folder with other Soulseek users (some users only upload to people who share)</label></div>
+          <div class="row"><label>Upload speed limit</label><input id="s-slsk_upload_kbps" type="number" min="0" class="num"><span class="hint">KB/s (0 = no limit)</span>
+            <label>People downloading from me at once</label><input id="s-slsk_upload_slots" type="number" min="1" max="20" class="num"></div>
+          <div class="row"><label for="s-slsk_max_connections">Max open Soulseek connections</label><input id="s-slsk_max_connections" type="number" min="30" max="2000" class="num">
+            <label for="s-slsk_new_per_second">New connections per second</label><input id="s-slsk_new_per_second" type="number" min="0.5" max="100" step="0.5" class="num">
+            <span class="hint">Your router keeps every connection for minutes; too many new ones a second cuts off every device. Lower these if the internet still drops.</span></div>
+          <div class="row"><button onclick="slskConnect()">Connect</button><button onclick="api('slsk_disconnect')">Disconnect</button><span id="slsk-state" class="hint"></span></div>
+        </fieldset>
+
+        <fieldset>
+          <legend>Spotify (optional)</legend>
+          <p class="hint">Public playlists work without this. To read private playlists, or playlists over 100 songs, create an app at developer.spotify.com, add the redirect URI <b>http://127.0.0.1:8765/callback</b>, paste the Client ID here, Save, then click Log in.</p>
+          <div class="grid">
+            <label for="s-spotify_client_id">Client ID</label><input id="s-spotify_client_id" type="text" autocomplete="off">
+            <label for="s-spotify_client_secret">Client secret</label><input id="s-spotify_client_secret" type="password" autocomplete="new-password">
+          </div>
+          <div class="row"><button onclick="spotifyLogin()">Log in to Spotify...</button><button onclick="api('spotify_logout').then(loadSettings)">Log out</button><span id="sp-state" class="hint"></span></div>
+        </fieldset>
+
+        <fieldset>
+          <legend>Tools</legend>
+          <div class="grid">
+            <label>aria2c</label><input id="s-aria2c_path" type="text" placeholder="auto">
+            <label>ffmpeg</label><input id="s-ffmpeg_path" type="text" placeholder="auto">
+            <label>FrostWire telluride</label><input id="s-telluride_path" type="text">
+          </div>
+          <div id="found" class="hint"></div>
+        </fieldset>
+        <div class="row right"><button class="default" onclick="saveSettings()">OK, save</button></div>
+      </div>
+    </section>
+
+    <!-- PLAYLISTS -->
+    <section id="tab-playlists" class="tab-pane" hidden>
+      <div class="row"><label for="pl-url">Add playlist</label>
+        <input id="pl-url" type="text" class="grow" placeholder="Paste a Spotify, YouTube Music or Deezer playlist / album link">
+        <button class="default" onclick="addPlaylist()">Add &amp; download</button>
+        <button onclick="mySpotify()">Refresh</button></div>
+      <div id="my-spotify" class="grow" style="display:flex;flex-direction:column;min-height:0"></div>
+    </section>
+
+    <!-- HISTORY -->
+    <section id="tab-history" class="tab-pane" hidden>
+      <div class="row">
+        <button onclick="syncAll()">Sync all playlists</button>
+        <button id="upgrade-mp3-btn" onclick="upgrade('mp3')">Upgrade to real 320 kbps MP3s</button>
+        <button id="upgrade-btn" onclick="upgrade('flac')">Upgrade MP3s to FLAC</button>
+        <span class="hint">Sync gets only new songs. The MP3 upgrade swaps YouTube / low-quality MP3s for real 320 kbps ones from Soulseek (good for an iPod).</span>
+      </div>
+      <div id="history" class="sunken scroll"></div>
+    </section>
+
+    <!-- IPOD & LIBRARY -->
+    <section id="tab-library" class="tab-pane" hidden>
+      <fieldset><legend>iPod (Rockbox)</legend>
+        <div class="row"><button onclick="ipodSync()">Sync to iPod</button><span id="ipod-state" class="hint"></span></div>
+        <div class="row"><input type="checkbox" id="s-ipod_delete_extra" onchange="api('save_settings', {ipod_delete_extra: this.checked})">
+          <label for="s-ipod_delete_extra">Also remove songs from the iPod that are no longer in the library</label></div>
+        <div class="hint">Copies new and changed songs to the iPod's Music folder and your playlists to its Playlists folder. Tip: turn on Settings &rarr; Playback &rarr; ReplayGain in Rockbox for even volume.</div>
+      </fieldset>
+      <div id="ipod-pick" hidden></div>
+      <fieldset><legend>Smart playlists</legend>
+        <div class="row"><button onclick="loadSmart()">Show smart playlists</button><span class="hint">Tick the ones you want built and copied to the iPod. Click a name to see its songs.</span></div>
+        <div id="smart" class="smart"></div>
+      </fieldset>
+      <div class="row"><button onclick="findDupes()">Find duplicate songs</button><button onclick="badFiles()">Check for bad songs</button><button onclick="fixLibrary()">Add volume levelling + lyrics to existing songs</button>
+        <span id="tool-state" class="hint grow"></span><button id="tool-stop" class="small" onclick="api('tool_cancel')" hidden>Stop</button></div>
+      <div id="dupes" class="sunken scroll"><div class="empty">Find duplicate songs, or check for bad ones (cut off, silent, or a "320 kbps" file that is really 128).</div></div>
+    </section>
+
+    <!-- DISCOVER -->
+    <section id="tab-discover" class="tab-pane" hidden>
+      <div class="row"><button onclick="discover()">Find new music</button>
+        <button onclick="discoverDownloadAll()">Download all as "Discover" playlist</button>
+        <span id="disc-state" class="hint grow">Artists you don't have yet, related to the ones you have and play most (from Deezer, no account needed).</span></div>
+      <div id="discover" class="sunken scroll"></div>
+      <audio id="preview" hidden></audio>
+    </section>
+
+    <!-- LOG -->
+    <section id="tab-log" class="tab-pane" hidden>
+      <div class="row log-tools"><button onclick="copyLog(this)">Copy log</button><button onclick="api('open_log')">Open log file</button><span class="hint">You can also select text below and press Ctrl+C.</span></div>
+      <pre id="log" class="sunken scroll"></pre>
+    </section>
+  </div>
+
+  <div class="status-bar">
+    <p class="status-bar-field" id="sb-main">Ready</p>
+    <p class="status-bar-field speed-field"><span>Speed:</span><span class="progress speed-bar"><span id="sb-speed-bar"></span></span><span id="sb-speed-text">Idle</span></p>
+    <p class="status-bar-field" id="sb-slsk">Soulseek: -</p>
+    <p class="status-bar-field grip-field"><span class="grip" id="grip"></span></p>
+  </div>
+</div>
+
+<dialog id="about" class="window">
+  <div class="title-bar"><div class="title-bar-text">About Music Downloader 98</div>
+    <div class="title-bar-controls"><button aria-label="Close" onclick="this.closest('dialog').close()"></button></div></div>
+  <div class="window-body">
+    <p><b>Music Downloader 98</b></p>
+    <p>Paste a Spotify or YouTube Music link. Each song is looked for on Soulseek first, then YouTube (aria2c), then FrostWire.</p>
+    <div class="row right"><button class="default" onclick="this.closest('dialog').close()">OK</button></div>
+  </div>
+</dialog>
+
+<script src="app.js"></script>
+</body>
+</html>

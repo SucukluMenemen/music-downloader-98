@@ -1,0 +1,37 @@
+# Music Downloader 98
+
+Desktop app (Windows 98 look) that takes a Spotify or YouTube Music link — track, album or playlist — and downloads every song.
+
+**Start it:** double-click **Music Downloader 98** on the desktop (or run `pythonw app\main.py`).
+
+## How a song is found
+1. **Soulseek** — searches the network with your account, prefers FLAC, else MP3 ≥ 256 kbps, checks the song length matches, tries up to 4 users.
+2. **YouTube** — finds the best match (prefers official "Topic" uploads with the right length), downloads with **aria2c**, converts to 320 kbps MP3 with ffmpeg.
+3. **FrostWire** — runs FrostWire's `telluride.exe` on the same video if step 2 fails.
+
+Files go into one sorted library: `Music\Downloader\<Artist>\<Album or Singles>\[NN - ]Title.ext` (tagged).
+Each album/playlist also gets a playlist file, `Music\Downloader\Playlists\<name>.m3u8`, copied to MusicBee's
+playlist folder (`Music\MusicBee\Playlists`) so it shows up in MusicBee for iPod sync. Songs already anywhere in
+the library are skipped but still listed in the playlist.
+
+## More
+- **Queue:** paste several links at once (separated by spaces) or add more while one runs; they download one after another.
+- **Checker:** when a link finishes, every file is checked (exists, readable, right length); failures get one automatic retry, then a report line shows what's missing.
+- **Album art:** each new song gets its cover embedded (600x600 JPEG, iPod friendly).
+- **History tab:** every finished link, with *Sync / retry missing* (fetches only new or missing songs), *Playlist* and *Forget*.
+  Tools → *Sync all saved playlists* does all of them; the setting *When the app opens, sync all saved playlists* does it on start.
+- **Tools → Upgrade MP3s to FLAC (Soulseek):** looks for a FLAC of every MP3 in the library, replaces the MP3 and updates the playlists.
+- History and the library list are in `history.json` / `library.json` next to the settings file.
+
+## Settings tab
+- **Soulseek account:** type your username and password there. Close Nicotine+ / SoulseekQt while the app is connected (Soulseek allows one login per account).
+- **Spotify (optional):** public links work without anything. For private playlists or playlists over 100 songs: create an app at developer.spotify.com, add redirect URI `http://127.0.0.1:8765/callback`, paste the Client ID, Save, click *Log in to Spotify*.
+- Passwords and Spotify tokens are encrypted with Windows (DPAPI), only your Windows user can read them.
+
+## Files
+- `app/main.py` — window; `app/musicdl/` — resolver (links), soulseek, youtube, engine (queue); `app/ui/` — Win98 skin.
+- Settings and log: because Python is from the Microsoft Store, they live in
+  `%LOCALAPPDATA%\Packages\PythonSoftwareFoundation.Python.3.11_qbz5n2kfra8p0\LocalCache\Roaming\MusicDownloader98\` (Help → Open log file).
+
+## Installed for this
+`pip install yt-dlp[default] aioslsk pywebview mutagen httpx`, plus `winget install Gyan.FFmpeg DenoLand.Deno` (Deno is needed by yt-dlp for YouTube).

@@ -1,0 +1,85 @@
+/* Themes. Windows 98 is the base (win98.css). Every other theme only sets the colour variables
+   below; the shared rules underneath apply them. No animations, so themes cost no CPU. */
+body[data-theme=wood] {           /* walnut cabinet, maple panels, cream paper, brass details */
+  --t-desk: #2a1a0f;
+  --t-face: #d4ad78 url("maple.png") 0 0 / 800px auto;
+  --t-field: #fbf5e8; --t-text: #3a2614; --t-muted: #8a6a48;
+  --t-accent: #b8862b; --t-accent-text: #fffaf0;
+  --t-title: linear-gradient(#0000004d, #00000073), url("walnut.png") 0 -40px / 800px auto;
+  --t-title-text: #f3e2c4; --t-line: #9c7a52; --t-radius: 5px;
+  --t-font: "Palatino Linotype", "Book Antiqua", Georgia, serif; --t-good: #4d7a24; --t-bad: #a33a1f;
+}
+body[data-theme=portable] {        /* white plastic + brushed aluminium, mid-2000s player style */
+  --t-desk: #d9dce1; --t-face: linear-gradient(#f4f5f7, #e3e6ea); --t-field: #ffffff; --t-text: #222; --t-muted: #7b818a;
+  --t-accent: #3d8ee6; --t-accent-text: #fff; --t-title: repeating-linear-gradient(0deg, #c9ccd1 0 1px, #d8dbe0 1px 3px);
+  --t-title-text: #333; --t-line: #b9bec6; --t-radius: 10px; --t-font: "Segoe UI", "Lucida Grande", Arial, sans-serif;
+  --t-good: #2e8b37; --t-bad: #c62828;
+}
+body[data-theme=hifi] {            /* 80s stereo amplifier: black panel, amber display */
+  --t-desk: #111; --t-face: linear-gradient(#2a2a2a, #1b1b1b); --t-field: #0d0a04; --t-text: #ffb648; --t-muted: #a07434;
+  --t-on-face: #d9d9d9; --t-accent: #ff9d1a; --t-accent-text: #1a0e00; --t-title: repeating-linear-gradient(90deg, #262626 0 2px, #303030 2px 3px);
+  --t-title-text: #e6e6e6; --t-line: #444; --t-radius: 2px; --t-font: "Consolas", "Lucida Console", monospace;
+  --t-good: #9cff57; --t-bad: #ff5a3c;
+}
+body[data-theme=dark] {
+  --t-desk: #111214; --t-face: #1e1f22; --t-field: #141517; --t-text: #e3e3e3; --t-muted: #8b8f96;
+  --t-accent: #5b8def; --t-accent-text: #fff; --t-title: #1e1f22; --t-line: #34363a; --t-radius: 6px;
+  --t-font: "Segoe UI", sans-serif; --t-good: #6fcf7f; --t-bad: #ff7b72;
+}
+
+/* ---- shared rules for every theme except Windows 98 */
+body[data-theme]:not([data-theme=win98]) {
+  --navy: var(--t-accent); --shadow: var(--t-muted); --hi: var(--t-line); --light: var(--t-line); --dark: var(--t-line);
+  --raised: 0 0 0 1px var(--t-line); --pressed: inset 0 0 0 1px var(--t-accent); --sunken: inset 0 0 0 1px var(--t-line);
+  background: var(--t-desk);
+}
+body[data-theme]:not([data-theme=win98]) :is(body, input, button, select, textarea) { font-family: var(--t-font); font-size: 12px; color: var(--t-text); }
+body[data-theme]:not([data-theme=win98]) :is(.window, .tab-body, .job-head, table.list th, menu[role=tablist] li, .menu-items, legend, button) {
+  background: var(--t-face); color: var(--t-on-face, var(--t-text));
+}
+body[data-theme]:not([data-theme=win98]) :is(.sunken, .progress, input[type=text], input[type=password], input[type=number], input[type=checkbox], select) {
+  background-color: var(--t-field); background-image: none; color: var(--t-text);
+}
+body[data-theme]:not([data-theme=win98]) :is(button, input, select, .progress, .sunken, .job-head, .menu-items, fieldset) { border-radius: var(--t-radius); }
+body[data-theme]:not([data-theme=win98]) button { box-shadow: 0 0 0 1px var(--t-line), var(--t-glow, 0 0 0 transparent); }
+body[data-theme]:not([data-theme=win98]) button:hover { box-shadow: 0 0 0 1px var(--t-accent); }
+body[data-theme]:not([data-theme=win98]) button:focus { outline: none; }
+body[data-theme]:not([data-theme=win98]) input[type=checkbox]:checked { background: var(--t-accent); box-shadow: inset 0 0 0 3px var(--t-field); }
+body[data-theme]:not([data-theme=win98]) .title-bar { background: var(--t-title); }
+body[data-theme]:not([data-theme=win98]) .title-bar-text { color: var(--t-title-text, var(--t-text)); }
+body[data-theme]:not([data-theme=win98]) .title-bar-controls button { background-color: transparent; box-shadow: none; filter: var(--t-icon-filter, none); }
+body[data-theme]:not([data-theme=win98]) :is(.hint, .empty, .st-Cancelled) { color: var(--t-muted); }
+body[data-theme]:not([data-theme=win98]) :is(.st-Done, .st-Skipped, .counts .good) { color: var(--t-good); }
+body[data-theme]:not([data-theme=win98]) :is(.st-Failed, .counts .bad, .job .err) { color: var(--t-bad); }
+body[data-theme]:not([data-theme=win98]) :is(.progress > div, .speed-bar > span) { background: var(--t-accent); border-radius: calc(var(--t-radius) / 2); }
+body[data-theme]:not([data-theme=win98]) :is(table.list tr:hover td, .menu:hover, .menu-items div:hover) { background: var(--t-accent); color: var(--t-accent-text); }
+body[data-theme]:not([data-theme=win98]) menu[role=tablist] li { box-shadow: 0 0 0 1px var(--t-line); border-radius: var(--t-radius) var(--t-radius) 0 0; }
+body[data-theme]:not([data-theme=win98]) menu[role=tablist] li[aria-selected=true] { box-shadow: inset 0 -2px var(--t-accent), 0 0 0 1px var(--t-line); }
+body[data-theme]:not([data-theme=win98]) fieldset { box-shadow: 0 0 0 1px var(--t-line); }
+body[data-theme]:not([data-theme=win98]) legend { background: transparent; color: var(--t-on-face, var(--t-text)); }
+body[data-theme]:not([data-theme=win98]) .status-bar-field { box-shadow: 0 0 0 1px var(--t-line); color: var(--t-on-face, var(--t-text)); }
+body[data-theme]:not([data-theme=win98]) .app-icon { background: var(--t-accent); color: var(--t-accent-text); box-shadow: none; border-radius: var(--t-radius); }
+body[data-theme]:not([data-theme=win98]) .icon-warn { background: var(--t-accent); }
+body[data-theme]:not([data-theme=win98]) .grip { background: none; }
+
+body[data-theme]:not([data-theme=win98]) ::-webkit-scrollbar-thumb, body[data-theme]:not([data-theme=win98]) ::-webkit-scrollbar-corner { background: var(--t-face); box-shadow: 0 0 0 1px var(--t-line); }
+body[data-theme]:not([data-theme=win98]) ::-webkit-scrollbar-track { background: var(--t-field); }
+body[data-theme]:not([data-theme=win98]) ::-webkit-scrollbar-button { background-color: var(--t-face); box-shadow: none; filter: var(--t-icon-filter, none); }
+body[data-theme]:not([data-theme=win98]) ::selection { background: var(--t-accent); color: var(--t-accent-text); }
+
+/* dark themes: white window-control icons */
+body:is([data-theme=wood], [data-theme=hifi], [data-theme=dark]) { --t-icon-filter: invert(1); }
+/* small touches */
+body[data-theme=portable] .title-bar { border-radius: 10px 10px 0 0; box-shadow: inset 0 -1px #aab0b8; }
+body[data-theme=portable] button { background: linear-gradient(#ffffff, #e6e9ed); }
+body[data-theme=hifi] .title-bar-text { letter-spacing: 3px; text-transform: uppercase; }
+/* wood: walnut grain around the window, cream paper inside, brass bars */
+body[data-theme=wood] .window#main { background: #4a2c17 url("walnut.png") 0 0 / 800px auto; }
+body[data-theme=wood] #main .tab-body { background: #fbf5e8; box-shadow: 0 0 0 1px #3a2412, inset 0 1px 3px #0003; color: var(--t-text); }
+body[data-theme=wood] #main :is(.menubar, .toolbar, .status-bar-field, .toolbar label) { color: #f3e2c4; }
+body[data-theme=wood] #main .menubar .menu-items { color: var(--t-text); }
+body[data-theme=wood] #main menu[role=tablist] li { background: var(--t-face); color: var(--t-text); }
+body[data-theme=wood] #main menu[role=tablist] li[aria-selected=true] { background: #fbf5e8; box-shadow: 0 0 0 1px #3a2412; }
+body[data-theme=wood] #main :is(.progress > div, .speed-bar > span) { background: linear-gradient(#e2bd62, #a8771f); }
+body[data-theme=wood] #main table.list tr:nth-child(even) td { background: #f4ead6; }
+body[data-theme=wood] #main table.list tr:hover td { background: var(--t-accent); color: var(--t-accent-text); }

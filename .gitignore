@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.pyc
+
+# Local data and logs (settings with Spotify/Soulseek credentials live in %APPDATA%, never here)
+*.log
+settings.json
+history.json
+library.json
+plays.json
+discover.json
+follow.json
+.env
+
+# Downloaded music and playlists
+*.mp3
+*.flac
+*.m4a
+*.opus
+*.ogg
+*.wav
+*.m3u8
+
+# Third-party tool binaries (download aria2 from https://github.com/aria2/aria2/releases)
+aria2-*/
+*.exe
