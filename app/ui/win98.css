@@ -174,3 +174,22 @@ select { background: #fff; box-shadow: var(--sunken, inset -1px -1px #fff, inset
 .ip-songs { margin: 2px 0 4px 26px; }
 .ip-song { display: flex; justify-content: space-between; gap: 12px; padding: 1px 4px; }
 .ip-song.ip-new .hint, .ip-song.ip-changed .hint { font-weight: bold; }
+.ip-panes { display: flex; gap: 6px; margin-top: 6px; }
+.ip-pane { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.ip-head { font-weight: bold; padding: 2px 4px; display: flex; justify-content: space-between; }
+.ip-list { height: 330px; overflow: auto; padding: 2px; }
+.ip-mid { display: flex; flex-direction: column; justify-content: center; gap: 6px; }
+.ip-mid button { min-width: 28px; padding: 2px 4px; }
+.ip-row { display: flex; align-items: center; gap: 6px; padding: 3px 4px; cursor: default; white-space: nowrap; }
+.ip-row:hover { background: rgba(0, 0, 128, 0.08); }
+.ip-row.open { background: var(--navy); color: #fff; }
+.ip-row.open .hint, .ip-row.open .ip-ok, .ip-row.open .ip-add, .ip-row.open .ip-del { color: #fff; }
+.ip-row.ip-special .ip-name { font-style: italic; }
+.ip-name { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+.ip-info { font-size: 11px; opacity: 0.85; }
+.ip-ok { color: #008000; } .ip-add { color: #000080; font-weight: bold; } .ip-del { color: #a00000; }
+.ip-songs { margin: 0 0 4px 18px; border-left: 2px solid var(--shadow, #808080); }
+.ip-space { display: flex; height: 16px; margin-top: 6px; box-shadow: var(--sunken); background: #fff; padding: 2px; }
+.ip-space .ip-used, .ip-legend i.ip-used { background: var(--navy); }
+.ip-space .ip-new, .ip-legend i.ip-new { background: #2e9e2e; }
+.ip-legend { gap: 18px; } .ip-legend i { display: inline-block; width: 10px; height: 10px; margin-right: 4px; vertical-align: middle; }

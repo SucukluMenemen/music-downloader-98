@@ -87,9 +87,9 @@ class Api:
     def ipod_drives(self):
         return self._e.ipod_drives()
 
-    def ipod_sync(self, drive=None, playlists=None):
+    def ipod_sync(self, drive=None, playlists=None, loose=True, drop=None):
         try:
-            return self._e.ipod_sync(drive, playlists)
+            return self._e.ipod_sync(drive, playlists, bool(loose), drop or ())
         except Exception as ex:
             return {"error": str(ex)}
 

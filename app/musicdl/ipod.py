@@ -103,7 +103,18 @@ def plan(library, playlists_dir, drive):
             "loose": {"count": len(loose_rows), "on": sum(r["state"] == "on" for r in loose_rows),
                       "copy": sum(r["state"] != "on" for r in loose_rows), "size": sum(r["size"] for r in loose_rows),
                       "copy_size": sum(r["size"] for r in loose_rows if r["state"] != "on"), "songs": loose_rows},
-            "extra": extra, "only_on_ipod_playlists": sorted(pl_on_ipod - {l["name"] for l in lists})}
+            "extra": extra, "only_on_ipod_playlists": [{"name": n, "count": _count(os.path.join(drive, "Playlists"), n)}
+                                                       for n in sorted(pl_on_ipod - {l["name"] for l in lists})]}
+
+
+def _count(folder, name):
+    for ext in (".m3u8", ".m3u"):
+        try:
+            with open(os.path.join(folder, name + ext), encoding="utf-8-sig", errors="replace") as f:
+                return sum(1 for l in f if l.strip() and not l.startswith("#"))
+        except OSError:
+            pass
+    return 0
 
 
 def _copy(src, dst, cancelled, on_bytes):
@@ -131,7 +142,7 @@ def _copy(src, dst, cancelled, on_bytes):
 
 
 def sync(library, playlists_dir, drive, log, progress=lambda **k: None, delete_extra=False,
-         cancelled=lambda: False, only_playlists=None, loose=True):
+         cancelled=lambda: False, only_playlists=None, loose=True, drop_playlists=()):
     """Mirror the library (or only the songs of the chosen playlists) to <drive>\\Music.
     Returns (copied, skipped, deleted)."""
     dest_root = os.path.join(drive, "Music")
@@ -181,6 +192,12 @@ def sync(library, playlists_dir, drive, log, progress=lambda **k: None, delete_e
                 if n.lower().endswith(AUDIO_EXT) and os.path.normcase(p) not in keep:
                     os.remove(p)
                     deleted += 1
+    for name in drop_playlists if not cancelled() else ():      # playlists taken off the iPod
+        for ext in (".m3u8", ".m3u"):
+            try:
+                os.remove(os.path.join(drive, "Playlists", name + ext))
+            except OSError:
+                pass
     if playlists_dir and os.path.isdir(playlists_dir) and not cancelled():
         _playlists(library, playlists_dir, drive, only_playlists)
     return copied, len(files) - len(need), deleted

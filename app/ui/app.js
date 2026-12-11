@@ -409,13 +409,14 @@ async function ipodSync() {
   ipodPick(p);
 }
 async function ipodGo() {
-  const all = [...document.querySelectorAll("#ipod-pick input.pl")];
-  const picked = all.filter((i) => i.checked).map((i) => i.dataset.name);
-  const loose = $("pl-loose") ? $("pl-loose").checked : false;
+  const p = window._ipodPlan, sel = window._ipodSel;
+  const picked = p.playlists.filter((l) => sel.has(l.name)).map((l) => l.name);
+  const loose = sel.has(LOOSE);
+  const drop = [...p.playlists.filter((l) => l.on_ipod && !sel.has(l.name)).map((l) => l.name),
+                ...p.only_on_ipod_playlists.filter((l) => !sel.has(ONLY + l.name)).map((l) => l.name)];
   $("ipod-pick").hidden = true;
   $("ipod-state").textContent = "Syncing...";
-  const everything = loose && picked.length === all.length;
-  const r0 = await api("ipod_sync", window._ipodDrive, everything ? null : picked, loose);
+  const r0 = await api("ipod_sync", p.drive, picked, loose, drop);
   if (r0 === false) return ($("ipod-state").textContent = "Another library task is still running. Try again when it's done.");
   if (r0 && r0.error) return ($("ipod-state").textContent = "Failed: " + r0.error);
   ipodWatch();
@@ -473,42 +474,87 @@ async function recycleFile(btn, path) {
   try { await api("recycle", path); btn.closest("tr").remove(); } catch (e) { alert(e); }
 }
 
-// What's on the iPod, per playlist and song; tick what to sync
+// Two panes: what will be on the iPod (left) and the PC's other playlists (right). Move playlists across, then Sync.
 const gb = (b) => (b >= 1e9 ? (b / 1e9).toFixed(1) + " GB" : Math.round(b / 1e6) + " MB");
 const SONG_STATE = { on: "&#10003; on iPod", new: "+ will copy", changed: "&#8635; will update" };
+const LOOSE = "\u0001loose", ONLY = "\u0001only:";
 function ipodPick(p) {
-  window._ipodDrive = p.drive; window._ipodPlan = p;
-  const songList = (rows) => rows.map((r) => `<div class="ip-song ip-${r.state}"><span>${esc(r.folder)} - ${esc(r.name)}</span><span class="hint">${SONG_STATE[r.state]}</span></div>`).join("");
-  const line = (id, cls, name, l, checked, extra) => `<div class="ip-pl">
-      <div class="row"><input type="checkbox" class="${cls}" id="${id}" data-name="${esc(name)}" data-size="${l.copy_size}" ${checked ? "checked" : ""} onchange="ipodPickSum()">
-      <label for="${id}"><b>${esc(name)}</b> <span class="hint">${l.on} of ${l.count} songs on iPod${l.copy ? `, ${l.copy} to copy (${gb(l.copy_size)})` : ""}${extra || ""}</span></label>
-      <button class="small" onclick="this.closest('.ip-pl').querySelector('.ip-songs').hidden ^= 1">Songs</button></div>
-      <div class="ip-songs" hidden>${songList(l.songs)}</div></div>`;
-  $("ipod-state").textContent = `iPod ${p.drive}: ${p.ipod_songs} songs (${gb(p.on_ipod)}), ${gb(p.free)} free.` +
-    (p.fits ? "" : ` Everything needs ${gb(p.need)}: untick some playlists.`);
+  window._ipodPlan = p;
+  window._ipodSel = new Set([...p.playlists.filter((l) => l.on_ipod).map((l) => l.name),
+                             ...p.only_on_ipod_playlists.map((l) => ONLY + l.name)]);
+  if (p.loose.count && p.loose.on) window._ipodSel.add(LOOSE);
+  window._ipodOpen = null;
+  $("ipod-state").textContent = "";
   $("ipod-pick").hidden = false;
-  $("ipod-pick").innerHTML = `<div class="sunken" style="max-height:340px;overflow:auto;padding:6px">` +
-    p.playlists.map((l, n) => line("pl" + n, "pl", l.name, l, p.fits || l.on_ipod, l.on_ipod ? ", playlist is on iPod" : ", playlist not on iPod yet")).join("") +
-    (p.loose.count ? line("pl-loose", "", "Songs not in any playlist", p.loose, p.fits) : "") +
-    (p.extra.length ? `<div class="ip-pl"><div class="row"><span><b>Only on the iPod</b> <span class="hint">${p.extra.length} song(s) not in your library
-       (${$("s-ipod_delete_extra").checked ? "will be removed" : "kept; turn on removal in the option above"})</span></span>
-       <button class="small" onclick="this.closest('.ip-pl').querySelector('.ip-songs').hidden ^= 1">Songs</button></div>
-       <div class="ip-songs" hidden>${p.extra.map((e) => `<div class="ip-song"><span>${esc(e)}</span></div>`).join("")}</div></div>` : "") +
-    (p.only_on_ipod_playlists.length ? `<div class="hint" style="padding:4px">Playlists only on the iPod: ${p.only_on_ipod_playlists.map(esc).join(", ")}</div>` : "") +
-    `</div><div class="row"><button class="default" onclick="ipodGo()">Sync ticked</button>
-     <button onclick="document.querySelectorAll('#ipod-pick input[type=checkbox]').forEach(i => i.checked = true); ipodPickSum()">Tick all</button>
-     <button onclick="$('ipod-pick').hidden = true; $('ipod-state').textContent = ''">Cancel</button><span id="pick-sum" class="hint"></span></div>`;
-  ipodPickSum();
+  ipodDraw();
 }
-function ipodPickSum() {
+function ipodItems() {
   const p = window._ipodPlan;
-  const todo = new Map();      // a song in several playlists counts once
-  document.querySelectorAll("#ipod-pick input:checked").forEach((i) => {
-    const l = i.id === "pl-loose" ? p.loose : p.playlists[+i.id.slice(2)];
-    if (l) l.songs.forEach((r) => r.state !== "on" && todo.set(r.key, r.size));
-  });
-  const sum = [...todo.values()].reduce((a, b) => a + b, 0);
-  $("pick-sum").textContent = `To copy: ${todo.size} songs, ${gb(sum)} of ${gb(p.free)} free` + (sum > p.free ? " (too much)" : "");
+  const items = p.playlists.map((l) => ({ key: l.name, name: l.name, l, songs: l.songs }));
+  if (p.loose.count) items.push({ key: LOOSE, name: "Songs not in a playlist", l: p.loose, songs: p.loose.songs, special: true });
+  p.only_on_ipod_playlists.forEach((o) => items.push({ key: ONLY + o.name, name: o.name, only: o, songs: [] }));
+  return items;
+}
+function ipodRow(it, left) {
+  const sel = window._ipodSel.has(it.key), l = it.l, open = window._ipodOpen === it.key;
+  let info, cls = "";
+  if (it.only) info = `${it.only.count} songs &middot; only on iPod`;
+  else if (left) {
+    info = l.copy === 0 ? `${l.count} songs &middot; <span class="ip-ok">&#10003; synced</span>`
+      : l.on === 0 ? `${l.count} songs &middot; <span class="ip-add">new, ${gb(l.copy_size)}</span>`
+      : `${l.on}/${l.count} songs &middot; <span class="ip-add">+${l.copy}, ${gb(l.copy_size)}</span>`;
+  } else info = `${l.count} songs &middot; ${gb(l.size)}` + (l.on_ipod ? ` &middot; <span class="ip-del">will be removed</span>` : "");
+  const btn = left ? `<button class="small" title="Take off the iPod" onclick="ipodMove(event, this.parentNode.dataset.k, false)">&rarr;</button>`
+                   : `<button class="small" title="Put on the iPod" onclick="ipodMove(event, this.parentNode.dataset.k, true)">&larr;</button>`;
+  const songs = open && it.songs.length ? `<div class="ip-songs">${it.songs.map((r) =>
+      `<div class="ip-song ip-${r.state}"><span>${esc(r.folder)} - ${esc(r.name)}</span><span class="hint">${left ? SONG_STATE[r.state] : (r.state === "on" ? "on iPod" : "")}</span></div>`).join("")}</div>` : "";
+  return `<div class="ip-row${open ? " open" : ""}${it.special ? " ip-special" : ""}" data-k="${esc(it.key)}" onclick="ipodOpen(this.dataset.k)">
+      ${left ? "" : btn}<span class="ip-name">${esc(it.name)}</span><span class="ip-info">${info}</span>${left ? btn : ""}</div>${songs}`;
+}
+function ipodDraw() {
+  const p = window._ipodPlan, sel = window._ipodSel, items = ipodItems();
+  const left = items.filter((i) => sel.has(i.key)), right = items.filter((i) => !sel.has(i.key) && !i.only);
+  // space: what's on the iPod now, what will be copied, what comes off (songs only in removed playlists)
+  const keep = new Set(), add = new Map(), was = new Map();
+  items.forEach((i) => (i.songs || []).forEach((r) => {
+    if (r.state === "on") was.set(r.key, r.size);
+    if (sel.has(i.key)) { keep.add(r.key); if (r.state !== "on") add.set(r.key, r.size); }
+  }));
+  const delExtra = $("s-ipod_delete_extra").checked;
+  let off = 0, offN = 0;
+  if (delExtra) was.forEach((size, k) => { if (!keep.has(k)) { off += size; offN++; } });
+  const addB = [...add.values()].reduce((a, b) => a + b, 0);
+  const cap = p.capacity, now = p.on_ipod, after = now + addB - off, free = cap - after;
+  const pct = (b) => Math.max(0, Math.min(100, (100 * b) / cap)).toFixed(2) + "%";
+  $("ipod-pick").innerHTML = `
+    <div class="ip-panes">
+      <div class="ip-pane"><div class="ip-head">On the iPod (${esc(p.drive)})<span class="hint">${left.length} playlists</span></div>
+        <div class="sunken ip-list">${left.map((i) => ipodRow(i, true)).join("") || '<div class="empty">Nothing yet. Add playlists from the right.</div>'}</div></div>
+      <div class="ip-mid"><button onclick="ipodAll(true)" title="Put all on the iPod">&laquo;</button><button onclick="ipodAll(false)" title="Take all off">&raquo;</button></div>
+      <div class="ip-pane"><div class="ip-head">On this PC<span class="hint">${right.length} more playlists</span></div>
+        <div class="sunken ip-list">${right.map((i) => ipodRow(i, false)).join("") || '<div class="empty">Every playlist is on the iPod.</div>'}</div></div>
+    </div>
+    <div class="ip-space" title="Used now / added by this sync / free after sync">
+      <div class="ip-used" style="width:${pct(Math.min(now, after))}"></div><div class="ip-new" style="width:${pct(Math.max(0, after - now))}"></div>
+    </div>
+    <div class="row hint ip-legend"><span><i class="ip-used"></i> On iPod ${gb(now - off)}</span><span><i class="ip-new"></i> To copy ${add.size} songs, ${gb(addB)}</span>
+      ${delExtra && offN ? `<span class="ip-del">To remove ${offN} songs, ${gb(off)}</span>` : ""}<span>Free after sync ${gb(free)}${free < 0 ? ' <b class="ip-del">(too much)</b>' : ""}</span></div>
+    <div class="row"><button class="default" onclick="ipodGo()" ${free < 0 ? "disabled" : ""}>Sync</button>
+      <button onclick="$('ipod-pick').hidden = true">Close</button>
+      <span class="hint">Click a playlist to see its songs. ${delExtra ? "Songs not in the left list are removed from the iPod." : "Songs are only removed with the option above ticked."}</span></div>`;
+}
+function ipodMove(ev, key, on) {
+  ev.stopPropagation();
+  on ? window._ipodSel.add(key) : window._ipodSel.delete(key);
+  ipodDraw();
+}
+function ipodAll(on) {
+  ipodItems().forEach((i) => (on ? !i.only && window._ipodSel.add(i.key) : window._ipodSel.delete(i.key)));
+  ipodDraw();
+}
+function ipodOpen(key) {
+  window._ipodOpen = window._ipodOpen === key ? null : key;
+  ipodDraw();
 }
 
 // bad file check

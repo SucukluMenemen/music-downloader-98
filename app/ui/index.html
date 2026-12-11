@@ -206,8 +206,8 @@
     <section id="tab-library" class="tab-pane" hidden>
       <fieldset><legend>iPod (Rockbox)</legend>
         <div class="row"><button onclick="ipodSync()">Sync to iPod</button><span id="ipod-state" class="hint"></span></div>
-        <div class="row"><input type="checkbox" id="s-ipod_delete_extra" onchange="api('save_settings', {ipod_delete_extra: this.checked})">
-          <label for="s-ipod_delete_extra">Also remove songs from the iPod that are no longer in the library</label></div>
+        <div class="row"><input type="checkbox" id="s-ipod_delete_extra" onchange="api('save_settings', {ipod_delete_extra: this.checked}); if (window._ipodPlan && !$('ipod-pick').hidden) ipodDraw()">
+          <label for="s-ipod_delete_extra">Remove songs from the iPod that aren't in the playlists you sync (or no longer in the library)</label></div>
         <div class="hint">Copies new and changed songs to the iPod's Music folder and your playlists to its Playlists folder. Tip: turn on Settings &rarr; Playback &rarr; ReplayGain in Rockbox for even volume.</div>
       </fieldset>
       <div id="ipod-pick" hidden></div>
