@@ -211,6 +211,11 @@
         <div class="hint">Copies new and changed songs to the iPod's Music folder and your playlists to its Playlists folder. Tip: turn on Settings &rarr; Playback &rarr; ReplayGain in Rockbox for even volume.</div>
       </fieldset>
       <div id="ipod-pick" hidden></div>
+      <div id="ipod-prog" hidden>
+        <div class="row"><div class="progress" style="flex:1"><div id="ipod-bar" style="width:0%"></div></div>
+          <button onclick="api('tool_cancel'); this.disabled = true; this.textContent = 'Stopping...'" id="ipod-cancel">Cancel</button></div>
+        <div class="row hint" id="ipod-now"></div>
+      </div>
       <fieldset><legend>Smart playlists</legend>
         <div class="row"><button onclick="loadSmart()">Show smart playlists</button><span class="hint">Tick the ones you want built and copied to the iPod. Click a name to see its songs.</span></div>
         <div id="smart" class="smart"></div>

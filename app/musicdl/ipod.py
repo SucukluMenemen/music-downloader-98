@@ -106,7 +106,31 @@ def plan(library, playlists_dir, drive):
             "extra": extra, "only_on_ipod_playlists": sorted(pl_on_ipod - {l["name"] for l in lists})}
 
 
-def sync(library, playlists_dir, drive, log, progress=lambda done, total: None, delete_extra=False,
+def _copy(src, dst, cancelled, on_bytes):
+    """Copy in chunks (so progress moves and Cancel works mid-song). A half-copied song is never left:
+    it's written as .part and renamed only when complete."""
+    tmp = dst + ".part"
+    try:
+        with open(src, "rb") as fi, open(tmp, "wb") as fo:
+            while True:
+                if cancelled():
+                    raise InterruptedError
+                b = fi.read(1 << 20)
+                if not b:
+                    break
+                fo.write(b)
+                on_bytes(len(b))
+        shutil.copystat(src, tmp)
+        os.replace(tmp, dst)
+    except BaseException:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def sync(library, playlists_dir, drive, log, progress=lambda **k: None, delete_extra=False,
          cancelled=lambda: False, only_playlists=None, loose=True):
     """Mirror the library (or only the songs of the chosen playlists) to <drive>\\Music.
     Returns (copied, skipped, deleted)."""
@@ -127,16 +151,27 @@ def sync(library, playlists_dir, drive, log, progress=lambda done, total: None, 
     if size > free:
         raise RuntimeError(f"Not enough space on the iPod: {size / 1e9:.1f} GB to copy, {free / 1e9:.1f} GB free.")
     log(f"iPod sync: {len(need)} file(s) to copy ({size / 1e9:.2f} GB), {len(files) - len(need)} already there.")
-    copied = 0
+    copied, done_bytes = 0, [0]
+    songs = [(s, d) for s, d in need if s.lower().endswith(AUDIO_EXT)]
+    progress(done=0, total=len(songs), bytes=0, bytes_total=size, current="")
+
+    def on_bytes(n):
+        done_bytes[0] += n
+        progress(bytes=done_bytes[0])
     for src, dst in need:
         if cancelled():
             break
         os.makedirs(os.path.dirname(dst), exist_ok=True)
-        tmp = dst + ".part"
-        shutil.copy2(src, tmp)
-        os.replace(tmp, dst)
-        copied += 1
-        progress(copied, len(need))
+        is_song = src.lower().endswith(AUDIO_EXT)
+        if is_song:
+            progress(current=os.path.splitext(os.path.basename(src))[0])
+        try:
+            _copy(src, dst, cancelled, on_bytes)
+        except InterruptedError:
+            break
+        if is_song:
+            copied += 1
+            progress(done=copied)
     deleted = 0
     if delete_extra and not cancelled():
         keep = {os.path.normcase(os.path.join(dest_root, os.path.relpath(s, library))) for s in files}
@@ -146,7 +181,7 @@ def sync(library, playlists_dir, drive, log, progress=lambda done, total: None, 
                 if n.lower().endswith(AUDIO_EXT) and os.path.normcase(p) not in keep:
                     os.remove(p)
                     deleted += 1
-    if playlists_dir and os.path.isdir(playlists_dir):
+    if playlists_dir and os.path.isdir(playlists_dir) and not cancelled():
         _playlists(library, playlists_dir, drive, only_playlists)
     return copied, len(files) - len(need), deleted
 

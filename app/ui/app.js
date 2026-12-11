@@ -416,11 +416,41 @@ async function ipodGo() {
   $("ipod-state").textContent = "Syncing...";
   const everything = loose && picked.length === all.length;
   const r0 = await api("ipod_sync", window._ipodDrive, everything ? null : picked, loose);
+  if (r0 === false) return ($("ipod-state").textContent = "Another library task is still running. Try again when it's done.");
   if (r0 && r0.error) return ($("ipod-state").textContent = "Failed: " + r0.error);
-  watchTool((r) => {
+  ipodWatch();
+}
+const mmss = (s) => (s >= 3600 ? Math.floor(s / 3600) + ":" + String(Math.floor(s / 60) % 60).padStart(2, "0") : Math.floor(s / 60)) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
+function ipodWatch() {
+  clearInterval(toolTimer);
+  $("ipod-prog").hidden = false;
+  $("ipod-cancel").disabled = false; $("ipod-cancel").textContent = "Cancel";
+  $("ipod-bar").style.width = "0%";
+  $("ipod-now").textContent = "Checking which songs need copying...";
+  toolTimer = setInterval(async () => {
+    const t = await api("tool_status");
+    if (!t) return;
+    if (t.running) {
+      const el = Date.now() / 1000 - (t.started || Date.now() / 1000);
+      const speed = el > 1 ? t.bytes / el : 0;
+      const left = speed && t.bytes_total ? (t.bytes_total - t.bytes) / speed : 0;
+      if (t.bytes_total) {
+        $("ipod-bar").style.width = Math.round((100 * t.bytes) / t.bytes_total) + "%";
+        $("ipod-state").textContent = `Syncing: song ${Math.min(t.done + 1, t.total)} of ${t.total}`;
+        $("ipod-now").textContent = `${t.current || ""}  |  ${gb(t.bytes)} of ${gb(t.bytes_total)}` +
+          (speed ? `  |  ${gb(speed)}/s  |  ${mmss(left)} left` : "");
+      } else if (t.total === 0 && t.bytes_total === 0 && t.started) {
+        $("ipod-now").textContent = "Writing playlists...";
+      }
+      return;
+    }
+    clearInterval(toolTimer);
+    $("ipod-prog").hidden = true;
+    const r = t.result || {};
     $("ipod-state").textContent = r.error ? "Failed: " + r.error
-      : `Done (${r.drive}): ${r.copied} copied, ${r.kept} already there${r.deleted ? ", " + r.deleted + " removed" : ""}.`;
-  });
+      : `${r.cancelled ? "Stopped" : "Done"} (${r.drive}): ${r.copied} song(s) copied (${gb(r.bytes || 0)}) in ${mmss(r.seconds || 0)}, ` +
+        `${r.kept} already there${r.deleted ? ", " + r.deleted + " removed" : ""}.` + (r.cancelled ? " Nothing half-copied was left behind." : "");
+  }, 700);
 }
 function fixLibrary() {
   startTool("fix_library", (r) => ($("tool-state").textContent = r.error ? "Failed: " + r.error : `Updated ${r.updated} song(s).`));

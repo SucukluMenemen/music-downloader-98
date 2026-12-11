@@ -973,13 +973,16 @@ class Engine:
         s = self.settings
 
         def run():
-            def prog(done, total):
-                self.tool["done"], self.tool["total"] = done, total
+            self.tool.update(started=time.time(), bytes=0, bytes_total=0, current="")
+
+            def prog(**k):
+                self.tool.update(k)
             c, k, d = ipod.sync(s["output_dir"], os.path.join(s["output_dir"], "Playlists"), drive, self.log, prog,
                                 delete_extra=s["ipod_delete_extra"], cancelled=lambda: self.tool["cancel"],
                                 only_playlists=playlists, loose=loose)
             self.log(f"iPod sync done ({drive}): {c} copied, {k} already there" + (f", {d} removed." if d else "."))
-            return {"copied": c, "kept": k, "deleted": d, "drive": drive}
+            return {"copied": c, "kept": k, "deleted": d, "drive": drive, "cancelled": self.tool["cancel"],
+                    "seconds": round(time.time() - self.tool["started"]), "bytes": self.tool.get("bytes", 0)}
         return self._run_tool(f"Syncing iPod {drive}", run)
 
     def bad_files(self):
