@@ -170,3 +170,7 @@ select { background: #fff; box-shadow: var(--sunken, inset -1px -1px #fff, inset
 .smart-list { flex: 0 0 260px; max-height: 220px; overflow: auto; }
 .smart-songs { flex: 1; max-height: 220px; overflow: auto; padding: 4px 6px; }
 #tab-playlists { display: flex; flex-direction: column; } #tab-playlists[hidden] { display: none; }
+.ip-pl { border-bottom: 1px solid var(--shadow, #808080); padding: 2px 0; }
+.ip-songs { margin: 2px 0 4px 26px; }
+.ip-song { display: flex; justify-content: space-between; gap: 12px; padding: 1px 4px; }
+.ip-song.ip-new .hint, .ip-song.ip-changed .hint { font-weight: bold; }

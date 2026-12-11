@@ -968,7 +968,7 @@ class Engine:
         p["drive"] = drive
         return p
 
-    def ipod_sync(self, drive=None, playlists=None):
+    def ipod_sync(self, drive=None, playlists=None, loose=True):
         drive = self._drive(drive)
         s = self.settings
 
@@ -977,7 +977,7 @@ class Engine:
                 self.tool["done"], self.tool["total"] = done, total
             c, k, d = ipod.sync(s["output_dir"], os.path.join(s["output_dir"], "Playlists"), drive, self.log, prog,
                                 delete_extra=s["ipod_delete_extra"], cancelled=lambda: self.tool["cancel"],
-                                only_playlists=playlists)
+                                only_playlists=playlists, loose=loose)
             self.log(f"iPod sync done ({drive}): {c} copied, {k} already there" + (f", {d} removed." if d else "."))
             return {"copied": c, "kept": k, "deleted": d, "drive": drive}
         return self._run_tool(f"Syncing iPod {drive}", run)

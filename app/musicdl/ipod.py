@@ -52,32 +52,70 @@ def playlist_songs(playlists_dir):
     return out
 
 
+def _ipod_path(library, drive, src):
+    return os.path.join(drive, "Music", os.path.relpath(src, library))
+
+
 def plan(library, playlists_dir, drive):
-    """What a full sync needs vs. what's free, plus each playlist's size (to choose from when full)."""
+    """What's on the iPod now and what a sync would do, per playlist and song, plus space."""
     dest_root = os.path.join(drive, "Music")
     files = library_files(library, playlists_dir)
-    need = sum(os.path.getsize(s) for s in files if not _same(s, os.path.join(dest_root, os.path.relpath(s, library))))
-    on_ipod = 0
+    songs_all = [f for f in files if f.lower().endswith(AUDIO_EXT)]
+    state = {}                                  # normcase(src) -> "on" | "new" | "changed"
+    need = 0
+    for src in files:
+        dst = _ipod_path(library, drive, src)
+        st = "on" if _same(src, dst) else ("changed" if os.path.exists(dst) else "new")
+        if src.lower().endswith(AUDIO_EXT):
+            state[os.path.normcase(src)] = st
+        if st != "on":
+            need += os.path.getsize(src)
+    on_ipod, ipod_songs = 0, {}
     for dirpath, _, names in os.walk(dest_root):
-        on_ipod += sum(os.path.getsize(os.path.join(dirpath, n)) for n in names)
+        for n in names:
+            p = os.path.join(dirpath, n)
+            on_ipod += os.path.getsize(p)
+            if n.lower().endswith(AUDIO_EXT):
+                ipod_songs[os.path.normcase(p)] = p
     free = shutil.disk_usage(drive).free
-    lists = []
+    pl_on_ipod = {os.path.splitext(n)[0] for n in os.listdir(os.path.join(drive, "Playlists"))
+                  if n.lower().endswith((".m3u8", ".m3u"))} if os.path.isdir(os.path.join(drive, "Playlists")) else set()
+    lists, in_lists = [], set()
     for name, songs in playlist_songs(playlists_dir).items():
         songs = [s for s in songs if os.path.exists(s)]
-        lists.append({"name": name, "count": len(songs), "size": sum(os.path.getsize(s) for s in songs)})
+        rows = []
+        for s_ in songs:
+            in_lists.add(os.path.normcase(s_))
+            rows.append({"name": os.path.splitext(os.path.basename(s_))[0], "folder": os.path.basename(os.path.dirname(os.path.dirname(s_))),
+                         "state": state.get(os.path.normcase(s_), "new"), "size": os.path.getsize(s_), "key": os.path.normcase(s_)})
+        lists.append({"name": name, "count": len(songs), "size": sum(r["size"] for r in rows),
+                      "on": sum(r["state"] == "on" for r in rows), "copy": sum(r["state"] != "on" for r in rows),
+                      "copy_size": sum(r["size"] for r in rows if r["state"] != "on"),
+                      "on_ipod": name in pl_on_ipod, "songs": rows})
+    loose = [f for f in songs_all if os.path.normcase(f) not in in_lists]
+    loose_rows = [{"name": os.path.splitext(os.path.basename(f))[0], "folder": os.path.basename(os.path.dirname(os.path.dirname(f))),
+                   "state": state[os.path.normcase(f)], "size": os.path.getsize(f), "key": os.path.normcase(f)} for f in loose]
+    lib_on_ipod = {os.path.normcase(_ipod_path(library, drive, f)) for f in songs_all}
+    extra = sorted(os.path.relpath(p, dest_root) for k, p in ipod_songs.items() if k not in lib_on_ipod)
     total = sum(os.path.getsize(s) for s in files)
-    return {"need": need, "free": free, "fits": need <= free, "library": total,
-            "capacity": free + on_ipod, "playlists": lists}
+    return {"need": need, "free": free, "fits": need <= free, "library": total, "capacity": free + on_ipod,
+            "on_ipod": on_ipod, "ipod_songs": len(ipod_songs), "playlists": lists,
+            "loose": {"count": len(loose_rows), "on": sum(r["state"] == "on" for r in loose_rows),
+                      "copy": sum(r["state"] != "on" for r in loose_rows), "size": sum(r["size"] for r in loose_rows),
+                      "copy_size": sum(r["size"] for r in loose_rows if r["state"] != "on"), "songs": loose_rows},
+            "extra": extra, "only_on_ipod_playlists": sorted(pl_on_ipod - {l["name"] for l in lists})}
 
 
 def sync(library, playlists_dir, drive, log, progress=lambda done, total: None, delete_extra=False,
-         cancelled=lambda: False, only_playlists=None):
+         cancelled=lambda: False, only_playlists=None, loose=True):
     """Mirror the library (or only the songs of the chosen playlists) to <drive>\\Music.
     Returns (copied, skipped, deleted)."""
     dest_root = os.path.join(drive, "Music")
     files = library_files(library, playlists_dir)
     if only_playlists is not None:
         chosen = {os.path.normcase(s) for n, songs in playlist_songs(playlists_dir).items() if n in only_playlists for s in songs}
+        if loose:                               # also songs that aren't in any playlist
+            chosen |= {os.path.normcase(f) for f in files} - {os.path.normcase(s) for songs in playlist_songs(playlists_dir).values() for s in songs}
         files = [f for f in files if os.path.normcase(f) in chosen]
     need = []
     for src in files:

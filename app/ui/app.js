@@ -400,15 +400,22 @@ async function startTool(method, done) {
   if (r === false) return alert("Another library task is still running.");
   watchTool(done);
 }
-async function ipodSync(playlists) {
-  $("ipod-state").textContent = "Looking for the iPod...";
-  if (playlists === undefined) {
-    const p = await api("ipod_plan");
-    if (p.error) return ($("ipod-state").textContent = p.error);
-    if (!p.fits) return ipodPick(p);
-  }
+// Sync to iPod: first show what's on it and what will be copied, then sync the ticked playlists
+async function ipodSync() {
+  $("ipod-state").textContent = "Reading the iPod...";
   $("ipod-pick").hidden = true;
-  const r0 = await api("ipod_sync", null, playlists === undefined ? null : playlists);
+  const p = await api("ipod_plan");
+  if (!p || p.error) return ($("ipod-state").textContent = (p && p.error) || "Failed");
+  ipodPick(p);
+}
+async function ipodGo() {
+  const all = [...document.querySelectorAll("#ipod-pick input.pl")];
+  const picked = all.filter((i) => i.checked).map((i) => i.dataset.name);
+  const loose = $("pl-loose") ? $("pl-loose").checked : false;
+  $("ipod-pick").hidden = true;
+  $("ipod-state").textContent = "Syncing...";
+  const everything = loose && picked.length === all.length;
+  const r0 = await api("ipod_sync", window._ipodDrive, everything ? null : picked, loose);
   if (r0 && r0.error) return ($("ipod-state").textContent = "Failed: " + r0.error);
   watchTool((r) => {
     $("ipod-state").textContent = r.error ? "Failed: " + r.error
@@ -436,20 +443,42 @@ async function recycleFile(btn, path) {
   try { await api("recycle", path); btn.closest("tr").remove(); } catch (e) { alert(e); }
 }
 
-// iPod full: choose which playlists go on
+// What's on the iPod, per playlist and song; tick what to sync
+const gb = (b) => (b >= 1e9 ? (b / 1e9).toFixed(1) + " GB" : Math.round(b / 1e6) + " MB");
+const SONG_STATE = { on: "&#10003; on iPod", new: "+ will copy", changed: "&#8635; will update" };
 function ipodPick(p) {
-  const gb = (b) => (b / 1e9).toFixed(1) + " GB";
-  $("ipod-state").textContent = `Your library needs ${gb(p.need)} more but the iPod has ${gb(p.free)} free. Pick playlists:`;
+  window._ipodDrive = p.drive; window._ipodPlan = p;
+  const songList = (rows) => rows.map((r) => `<div class="ip-song ip-${r.state}"><span>${esc(r.folder)} - ${esc(r.name)}</span><span class="hint">${SONG_STATE[r.state]}</span></div>`).join("");
+  const line = (id, cls, name, l, checked, extra) => `<div class="ip-pl">
+      <div class="row"><input type="checkbox" class="${cls}" id="${id}" data-name="${esc(name)}" data-size="${l.copy_size}" ${checked ? "checked" : ""} onchange="ipodPickSum()">
+      <label for="${id}"><b>${esc(name)}</b> <span class="hint">${l.on} of ${l.count} songs on iPod${l.copy ? `, ${l.copy} to copy (${gb(l.copy_size)})` : ""}${extra || ""}</span></label>
+      <button class="small" onclick="this.closest('.ip-pl').querySelector('.ip-songs').hidden ^= 1">Songs</button></div>
+      <div class="ip-songs" hidden>${songList(l.songs)}</div></div>`;
+  $("ipod-state").textContent = `iPod ${p.drive}: ${p.ipod_songs} songs (${gb(p.on_ipod)}), ${gb(p.free)} free.` +
+    (p.fits ? "" : ` Everything needs ${gb(p.need)}: untick some playlists.`);
   $("ipod-pick").hidden = false;
-  $("ipod-pick").innerHTML = `<div class="sunken" style="max-height:220px;overflow:auto;padding:6px">` +
-    p.playlists.map((l, n) => `<div class="row"><input type="checkbox" id="pl${n}" data-name="${esc(l.name)}" data-size="${l.size}" onchange="ipodPickSum(${p.capacity})">
-      <label for="pl${n}">${esc(l.name)} <span class="hint">(${l.count} songs, ${gb(l.size)})</span></label></div>`).join("") +
-    `</div><div class="row"><button onclick="ipodSync([...document.querySelectorAll('#ipod-pick input:checked')].map(i => i.dataset.name))">Sync chosen playlists</button><span id="pick-sum" class="hint"></span></div>`;
-  ipodPickSum(p.capacity);
+  $("ipod-pick").innerHTML = `<div class="sunken" style="max-height:340px;overflow:auto;padding:6px">` +
+    p.playlists.map((l, n) => line("pl" + n, "pl", l.name, l, p.fits || l.on_ipod, l.on_ipod ? ", playlist is on iPod" : ", playlist not on iPod yet")).join("") +
+    (p.loose.count ? line("pl-loose", "", "Songs not in any playlist", p.loose, p.fits) : "") +
+    (p.extra.length ? `<div class="ip-pl"><div class="row"><span><b>Only on the iPod</b> <span class="hint">${p.extra.length} song(s) not in your library
+       (${$("s-ipod_delete_extra").checked ? "will be removed" : "kept; turn on removal in the option above"})</span></span>
+       <button class="small" onclick="this.closest('.ip-pl').querySelector('.ip-songs').hidden ^= 1">Songs</button></div>
+       <div class="ip-songs" hidden>${p.extra.map((e) => `<div class="ip-song"><span>${esc(e)}</span></div>`).join("")}</div></div>` : "") +
+    (p.only_on_ipod_playlists.length ? `<div class="hint" style="padding:4px">Playlists only on the iPod: ${p.only_on_ipod_playlists.map(esc).join(", ")}</div>` : "") +
+    `</div><div class="row"><button class="default" onclick="ipodGo()">Sync ticked</button>
+     <button onclick="document.querySelectorAll('#ipod-pick input[type=checkbox]').forEach(i => i.checked = true); ipodPickSum()">Tick all</button>
+     <button onclick="$('ipod-pick').hidden = true; $('ipod-state').textContent = ''">Cancel</button><span id="pick-sum" class="hint"></span></div>`;
+  ipodPickSum();
 }
-function ipodPickSum(cap) {
-  const sum = [...document.querySelectorAll("#ipod-pick input:checked")].reduce((a, i) => a + +i.dataset.size, 0);
-  $("pick-sum").textContent = `${(sum / 1e9).toFixed(1)} of ${(cap / 1e9).toFixed(1)} GB` + (sum > cap ? " (too much)" : "");
+function ipodPickSum() {
+  const p = window._ipodPlan;
+  const todo = new Map();      // a song in several playlists counts once
+  document.querySelectorAll("#ipod-pick input:checked").forEach((i) => {
+    const l = i.id === "pl-loose" ? p.loose : p.playlists[+i.id.slice(2)];
+    if (l) l.songs.forEach((r) => r.state !== "on" && todo.set(r.key, r.size));
+  });
+  const sum = [...todo.values()].reduce((a, b) => a + b, 0);
+  $("pick-sum").textContent = `To copy: ${todo.size} songs, ${gb(sum)} of ${gb(p.free)} free` + (sum > p.free ? " (too much)" : "");
 }
 
 // bad file check
