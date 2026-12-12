@@ -14,11 +14,11 @@ AUDIO_EXT = (".mp3", ".flac", ".m4a", ".ogg", ".opus", ".wav")
 # ------------------------------------------------------------------ volume levelling
 def loudness(path, ffmpeg_dir):
     """(gain dB, peak) from ffmpeg's ReplayGain filter. Takes about half a second per song."""
-    ff = os.path.join(ffmpeg_dir or "", "ffmpeg.exe")
+    ff = os.path.join(ffmpeg_dir or "", "ffmpeg.exe" if os.name == "nt" else "ffmpeg")
     if not os.path.exists(ff):
         ff = "ffmpeg"
     r = subprocess.run([ff, "-hide_banner", "-nostats", "-i", path, "-map", "0:a", "-af", "replaygain", "-f", "null", "-"],
-                       capture_output=True, creationflags=0x08000000, timeout=120)
+                       capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), timeout=120)
     err = r.stderr.decode(errors="replace")
     g = re.search(r"track_gain = ([-+\d.]+)", err)
     p = re.search(r"track_peak = ([\d.]+)", err)
@@ -173,7 +173,12 @@ def find_duplicates(root, skip_dirs=("Playlists",)):
 
 
 def recycle(path):
-    """Move a file to the Recycle Bin (can be restored from there)."""
+    """Move a file to the system Trash / Recycle Bin."""
+    if os.name != "nt":
+        from send2trash import send2trash
+        send2trash(os.path.abspath(path))
+        return
+
     import ctypes
     from ctypes import wintypes
 

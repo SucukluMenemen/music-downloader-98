@@ -18,9 +18,9 @@ if sys.stdout is None or sys.stderr is None:
 
 from musicdl import fastdns  # noqa: E402
 
-fastdns.install()           # before anything opens a connection
-
-import webview  # noqa: E402
+if __name__ == "__main__":
+    fastdns.install()
+    import webview
 
 from musicdl.config import APP_NAME, LOG_FILE  # noqa: E402
 from musicdl.engine import Engine  # noqa: E402
@@ -175,7 +175,8 @@ class Api:
         st = self._e.settings
         old_user, old_share = st["slsk_username"], st["slsk_share_downloads"]
         st.update(values)
-        self._e.spotify._token = None
+        if any(key.startswith("spotify_") for key in values):
+            self._e.spotify._token = None
         if values.get("slsk_password") or old_user != st["slsk_username"]:
             self._e.slsk.disconnect()
         elif old_share != st["slsk_share_downloads"] and self._e.slsk.connected:
@@ -260,7 +261,7 @@ class Api:
 
     def install_helpers(self):
         """Install the free helpers the app needs (ffmpeg, Deno) with Windows' own winget."""
-        s = self._e.s
+        s = self._e.settings
         need = [pkg for pkg, ok in (("Gyan.FFmpeg", s.ffmpeg_dir()), ("DenoLand.Deno", s.deno())) if not ok]
         if not need:
             return {"ok": True, "msg": "Everything is already installed."}

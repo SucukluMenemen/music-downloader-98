@@ -106,6 +106,7 @@ def _scan(library):
 
 def smart_playlists(library, plays_file, recent_days=30, off=(), write=True):
     """Write 'Smart - ...' .m3u8 files into <library>\\Playlists. Returns {name: song count}."""
+    from .config import playlist_entry
     songs = _scan(library)
     plays = _load(plays_file, {"songs": {}})["songs"]
     now = time.time()
@@ -146,7 +147,7 @@ def smart_playlists(library, plays_file, recent_days=30, off=(), write=True):
         if not items or name in off:
             continue
         with open(os.path.join(out_dir, f"Smart - {name}.m3u8"), "w", encoding="utf-8") as f:
-            f.write("#EXTM3U\n" + "".join(s[1] + "\n" for s in items))
+            f.write("#EXTM3U\n" + "".join(playlist_entry(s[1], out_dir) + "\n" for s in items))
         counts[name] = len(items)
     return counts
 
@@ -165,12 +166,12 @@ def check_file(path, ffmpeg_dir, expected_seconds=0):
         return ["can't be read (damaged file)"]
     if length < 30 or (expected_seconds and length < expected_seconds * 0.85):
         problems.append(f"cut off ({length:.0f} s" + (f" of {expected_seconds:.0f} s)" if expected_seconds else ")"))
-    ff = os.path.join(ffmpeg_dir or "", "ffmpeg.exe")
+    ff = os.path.join(ffmpeg_dir or "", "ffmpeg.exe" if os.name == "nt" else "ffmpeg")
     if not os.path.exists(ff):
         ff = "ffmpeg"
     start = max(0, length / 2 - 10)
     r = subprocess.run([ff, "-v", "quiet", "-ss", f"{start:.1f}", "-t", "20", "-i", path, "-ac", "1", "-ar", "44100",
-                        "-f", "s16le", "-"], capture_output=True, creationflags=0x08000000, timeout=60)
+                        "-f", "s16le", "-"], capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), timeout=60)
     pcm = np.frombuffer(r.stdout, dtype=np.int16).astype(np.float32)
     if len(pcm) < 44100:
         problems.append("can't be decoded")

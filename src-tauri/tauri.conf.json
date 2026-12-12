@@ -1,0 +1,17 @@
+{
+  "productName": "Music Downloader 98",
+  "identifier": "com.sucuklumenemen.musicdownloader98",
+  "build": {"frontendDist": "../app/ui"},
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [{
+      "title": "Music Downloader 98", "create": false, "width": 1080, "height": 730,
+      "minWidth": 740, "minHeight": 520, "decorations": false
+    }],
+    "security": {
+      "capabilities": [{"identifier":"desktop","windows":["main"],"permissions":["core:window:allow-start-dragging"]}],
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self'; script-src-attr 'unsafe-inline'; style-src-attr 'unsafe-inline'; object-src 'none'; base-uri 'none'"
+    }
+  },
+  "bundle": {"active":true,"icon":["icons/icon.png","icons/icon.ico"]}
+}

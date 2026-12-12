@@ -1,0 +1,153 @@
+name: Desktop checks and releases
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+  release:
+    types: [published]
+permissions:
+  contents: read
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 70
+    env:
+      CARGO_BUILD_JOBS: "2"
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Linux webview, display and media dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf ffmpeg aria2 xvfb xauth dbus-x11 zip unzip curl file binutils libglib2.0-bin
+      - if: runner.os == 'macOS'
+        run: brew install ffmpeg deno aria2
+      - if: runner.os == 'Windows'
+        run: choco install ffmpeg -y --no-progress
+      - name: Create engine environment
+        run: python -m venv .venv
+      - name: Install engine dependencies (Unix)
+        if: runner.os != 'Windows'
+        run: .venv/bin/python -m pip install -r requirements.txt
+      - name: Install engine dependencies (Windows)
+        if: runner.os == 'Windows'
+        run: .venv/Scripts/python.exe -m pip install -r requirements.txt
+      - name: Linux offline tests and real WebKit smoke
+        if: runner.os == 'Linux'
+        run: bash tests/linux/run.sh
+      - name: Windows offline tests and real WebView2 smoke
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./tests/windows/run.ps1
+      - name: Build Windows standard and portable archives
+        if: runner.os == 'Windows' && (github.event_name == 'release' || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/tauri-desktop')
+        shell: pwsh
+        run: |
+          .venv/Scripts/python.exe -m pip install pyinstaller==6.17.0
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./packaging/windows/build.ps1
+      - uses: denoland/setup-deno@v2
+        if: runner.os == 'Linux' && (github.event_name == 'release' || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/tauri-desktop')
+        with:
+          deno-version: v2.6.1
+      - name: Build Linux AppImage and portable archive
+        if: runner.os == 'Linux' && (github.event_name == 'release' || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/tauri-desktop')
+        run: |
+          .venv/bin/python -m pip install pyinstaller
+          cargo build --manifest-path src-tauri/Cargo.toml --release --locked -j 2
+          bash packaging/linux/build.sh
+      - name: macOS offline tests
+        if: runner.os == 'macOS'
+        run: .venv/bin/python -m unittest discover -s tests -v
+      - name: macOS JavaScript checks
+        if: runner.os == 'macOS'
+        run: node --check app/ui/app.js && node --check app/ui/themes.js && node --check app/ui/bridge.js && node --check tests/webview.js
+      - name: macOS Rust tests
+        if: runner.os == 'macOS'
+        run: cargo test --manifest-path src-tauri/Cargo.toml --locked -j 2
+      - name: macOS app and bundled media checks
+        if: runner.os == 'macOS'
+        run: |
+          .venv/bin/python -m pip install pyinstaller
+          ./build-mac.sh
+          bash tests/mac_release.sh
+      - name: Collect native packages
+        if: github.event_name == 'release' || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/tauri-desktop'
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ runner.os }}
+          path: |
+            dist/MusicDownloader98-*.zip
+            dist/MusicDownloader98-*.AppImage
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  assemble:
+    needs: desktop
+    if: github.event_name == 'release' || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/tauri-desktop'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: desktop-*
+          merge-multiple: true
+          path: packages
+      - name: Check the six packages and generate checksums
+        working-directory: packages
+        run: |
+          set -euo pipefail
+          files=(MusicDownloader98-{macOS-arm64,windows-x64}{,-portable}.zip
+                 MusicDownloader98-linux-x64{.AppImage,-portable.zip})
+          for f in "${files[@]}"; do
+            test -s "$f"
+            if [[ "$f" == *.zip ]]; then
+              unzip -tq "$f"
+              unzip -Z1 "$f" > "$RUNNER_TEMP/list"
+              if [[ "$f" == *-portable.zip ]]; then
+                grep -Eq '(^|/)portable\.mode$' "$RUNNER_TEMP/list"
+              elif grep -Eq '(^|/)portable\.mode$' "$RUNNER_TEMP/list"; then
+                exit 1
+              fi
+            else
+              file "$f" | grep -q 'ELF 64-bit'
+            fi
+          done
+          test "$(find . -type f | wc -l)" -eq 6
+          sha256sum "${files[@]}" > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: checksums
+          path: packages/SHA256SUMS.txt
+
+  publish:
+    needs: assemble
+    if: github.event_name == 'release' && github.event.action == 'published'
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+          path: packages
+      - name: Attach verified packages to the published release
+        working-directory: packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          sha256sum --check SHA256SUMS.txt
+          gh release upload "$RELEASE_TAG" MusicDownloader98-* SHA256SUMS.txt --repo "$GITHUB_REPOSITORY"

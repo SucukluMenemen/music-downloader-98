@@ -6,7 +6,7 @@ import tempfile
 
 import httpx
 
-CREATE_NO_WINDOW = 0x08000000
+CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 UA = {"User-Agent": "Mozilla/5.0"}
 
 
@@ -32,7 +32,7 @@ def fetch_jpeg(url, ffmpeg_dir):
     if r.status_code != 200 and "maxresdefault" in url:
         r = httpx.get(url.replace("maxresdefault", "hqdefault"), headers=UA, timeout=20)
     r.raise_for_status()
-    ffmpeg = os.path.join(ffmpeg_dir, "ffmpeg.exe") if ffmpeg_dir else "ffmpeg"
+    ffmpeg = os.path.join(ffmpeg_dir, "ffmpeg.exe" if os.name == "nt" else "ffmpeg") if ffmpeg_dir else "ffmpeg"
     with tempfile.TemporaryDirectory(prefix="md98_art_") as d:
         src, dst = os.path.join(d, "in"), os.path.join(d, "out.jpg")
         open(src, "wb").write(r.content)

@@ -13,7 +13,7 @@ import yt_dlp
 from . import fastdns
 from .soulseek import norm, words
 
-CREATE_NO_WINDOW = 0x08000000
+CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
 def aria_processes(folder):
@@ -35,6 +35,8 @@ def base_opts(settings):
     deno = settings.deno()
     if deno:
         opts["js_runtimes"] = {"deno": {"path": deno}}
+    elif shutil.which("node"):
+        opts["js_runtimes"] = {"node": {"path": shutil.which("node")}}
     ff = settings.ffmpeg_dir()
     if ff:
         opts["ffmpeg_location"] = ff

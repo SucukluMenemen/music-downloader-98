@@ -12,7 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from . import fastdns, art, youtube, extras, ipod, libtools
 import json
 
-from .config import DATA_DIR, LOG_FILE, Settings
+from .config import DATA_DIR, LOG_FILE, PORTABLE_DIR, Settings, playlist_entry
 from .resolver import YT_RE, SPOTIFY_RE, DEEZER_RE, Collection, Spotify, resolve_youtube, resolve_deezer
 from .soulseek import BAD_WORDS, SoulseekBackend, words
 
@@ -32,10 +32,30 @@ DISCOVER_FILE = os.path.join(DATA_DIR, "discover.json")
 FOLLOW_FILE = os.path.join(DATA_DIR, "follow.json")
 
 
+def _portable_paths(path, data, reading):
+    """Keep live paths absolute, and paths on the removable disk relative to Data."""
+    if not PORTABLE_DIR:
+        return data
+
+    def convert(value):
+        if not value:
+            return value
+        full = os.path.abspath(os.path.join(DATA_DIR, value)) if reading else value
+        if not ipod.is_within(full, os.path.join(DATA_DIR, "Music")):
+            raise ValueError("Portable library entry outside the music folder")
+        return full if reading else os.path.relpath(full, DATA_DIR).replace(os.sep, "/")
+
+    if path == LIBRARY_FILE:
+        return {convert(k): v for k, v in data.items()}
+    if path == HISTORY_FILE:
+        return [dict(row, playlist=convert(row.get("playlist", ""))) for row in data]
+    return data
+
+
 def _load_json(path, default):
     try:
         with open(path, encoding="utf-8") as f:
-            return json.load(f)
+            return _portable_paths(path, json.load(f), True)
     except Exception:
         return default
 
@@ -43,7 +63,7 @@ def _load_json(path, default):
 def _save_json(path, data):
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=1)
+        json.dump(_portable_paths(path, data, False), f, ensure_ascii=False, indent=1)
     os.replace(tmp, path)
 
 
@@ -426,11 +446,9 @@ class Engine:
             job.report = f"Check: retrying {len(failed)} song(s)..."
             self.log(f"Check '{job.name}': retrying {len(failed)} song(s) once.")
             for it in failed:
-                if it.file and it in bad and os.path.exists(it.file):
-                    try:
-                        os.remove(it.file)
-                    except OSError:
-                        pass
+                if it in bad:
+                    # Never delete a pre-existing library file on a failed check.
+                    it.ignore_existing = True
                 it.file, it.cancelled = "", False
                 it.status, it.progress, it.message = "Queued", 0, ""
                 self.pool.submit(self._process, it)
@@ -648,9 +666,10 @@ class Engine:
                     continue
                 p = os.path.join(d, name)
                 text = open(p, encoding="utf-8-sig").read()
-                if old in text:
+                original = playlist_entry(old, d)
+                if original in text:
                     with open(p, "w", encoding="utf-8-sig", newline="") as f:
-                        f.write(text.replace(old, new))
+                        f.write(text.replace(original, playlist_entry(new, d)))
                     # MusicBee turns its copy into its own format; hand it the updated list again
                     if d == ours and s["playlist_dir"] and os.path.isdir(s["playlist_dir"]):
                         shutil.copyfile(p, os.path.join(s["playlist_dir"], name))
@@ -665,7 +684,7 @@ class Engine:
             for i in job.items:
                 if i.status in ("Done", "Skipped") and i.file and os.path.exists(i.file):
                     lines.append(f"#EXTINF:{int(i.track.duration or -1)},{i.track.label}")
-                    lines.append(os.path.abspath(i.file))
+                    lines.append(playlist_entry(i.file, os.path.join(s["output_dir"], "Playlists")))
             text = "\r\n".join(lines) + "\r\n"
             os.makedirs(os.path.join(s["output_dir"], "Playlists"), exist_ok=True)
             targets = [os.path.join(s["output_dir"], "Playlists", safe(job.name) + ".m3u8")]
@@ -688,7 +707,7 @@ class Engine:
             it.status = "Cancelled"
             return
         s = self.settings
-        existing = self.find_existing(t)
+        existing = None if getattr(it, "ignore_existing", False) else self.find_existing(t)
         if existing:
             it.status, it.progress, it.file, it.message = "Skipped", 1, existing, "Already in your download folder"
             it.size, it.quality = os.path.getsize(existing), describe(existing)
@@ -728,13 +747,13 @@ class Engine:
         """FLAC from Soulseek -> MP3 at the chosen bitrate (tags kept). The FLAC isn't kept."""
         import subprocess
         kbps = int(self.settings["flac_mp3_kbps"] or 320)
-        ff = os.path.join(self.settings.ffmpeg_dir() or "", "ffmpeg.exe")
+        ff = os.path.join(self.settings.ffmpeg_dir() or "", "ffmpeg.exe" if os.name == "nt" else "ffmpeg")
         if not os.path.exists(ff):
             ff = "ffmpeg"
         out = os.path.splitext(flac)[0] + ".mp3"
         it.message = f"Converting FLAC to MP3 {kbps}..."
         r = subprocess.run([ff, "-y", "-v", "error", "-i", flac, "-map", "0:a", "-c:a", "libmp3lame", "-b:a", f"{kbps}k",
-                            "-map_metadata", "0", "-id3v2_version", "3", out], capture_output=True, creationflags=0x08000000)
+                            "-map_metadata", "0", "-id3v2_version", "3", out], capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         if r.returncode != 0 or not os.path.exists(out):
             self.log(f"FLAC to MP3 failed for {it.track.label}, keeping the FLAC: {r.stderr.decode(errors='replace')[:200]}")
             return flac
@@ -921,7 +940,7 @@ class Engine:
 
     def recycle(self, path):
         root = os.path.normcase(os.path.abspath(self.settings["output_dir"]))
-        if not os.path.normcase(os.path.abspath(path)).startswith(root):
+        if not ipod.is_within(path, root) or os.path.realpath(path) == os.path.realpath(root):
             raise ValueError("not in the library")
         extras.recycle(path)
         self._lib_time = 0
@@ -936,7 +955,7 @@ class Engine:
         drive = drive or (drives[0] if drives else None)
         if not drive:
             raise RuntimeError("No Rockbox iPod found. Plug it in (disk mode) and try again.")
-        return drive
+        return ipod.validate_drive(drive, self.settings["output_dir"])
 
     def _refresh_playlists(self, drive=None):
         """Read play counts from the iPod (if plugged in) and rebuild the smart playlists."""

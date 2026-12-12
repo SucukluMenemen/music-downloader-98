@@ -8,8 +8,8 @@
 </head>
 <body data-theme="win98">
 <div class="window" id="main">
-  <div class="title-bar pywebview-drag-region" ondblclick="api('toggle_maximize')">
-    <div class="title-bar-text pywebview-drag-region"><span class="app-icon">&#9835;</span> Music Downloader 98</div>
+  <div class="title-bar pywebview-drag-region" data-tauri-drag-region ondblclick="api('toggle_maximize')">
+    <div class="title-bar-text pywebview-drag-region" data-tauri-drag-region><span class="app-icon">&#9835;</span> Music Downloader 98</div>
     <div class="title-bar-controls">
       <button aria-label="Minimize" onclick="api('minimize')"></button>
       <button aria-label="Maximize" onclick="api('toggle_maximize')"></button>
@@ -34,11 +34,7 @@
         <div onclick="tab('history')">History</div>
         <div onclick="tab('log')">Log</div>
         <hr>
-        <div onclick="setTheme('win98')">Theme: Windows 98</div>
-        <div onclick="setTheme('wood')">Theme: Wood</div>
-        <div onclick="setTheme('portable')">Theme: 2007 Portable</div>
-        <div onclick="setTheme('hifi')">Theme: 80s Hi-Fi</div>
-        <div onclick="setTheme('dark')">Theme: Dark</div>
+        <div id="theme-menu"></div>
       </div>
     </div>
     <div class="menu"><u>T</u>ools
@@ -90,9 +86,13 @@
     <!-- SETTINGS -->
     <section id="tab-settings" class="tab-pane" hidden>
       <div class="scroll settings">
+        <fieldset><legend>Appearance</legend>
+          <div class="row"><label for="theme-select">Theme</label><select id="theme-select" onchange="setTheme(this.value)"></select></div>
+          <p id="storage-note" class="hint">Choose a classic skin or macOS Light / Dark. Your choice is saved on this computer.</p>
+        </fieldset>
         <fieldset>
           <legend>Download folder</legend>
-          <div class="row"><input id="s-output_dir" type="text" class="grow"><button onclick="browse()">Browse...</button><button onclick="api('open_folder')">Open</button></div>
+          <div class="row"><input id="s-output_dir" type="text" class="grow"><button id="browse-output" onclick="browse()">Browse...</button><button onclick="api('open_folder')">Open</button></div>
           <div class="row"><label for="s-quality_pref">Quality from Soulseek</label>
             <select id="s-quality_pref">
               <option value="best_mp3">Best MP3: real MP3 320, else FLAC made into MP3, else a lower real MP3</option>
@@ -175,8 +175,9 @@
             <label>FrostWire telluride</label><input id="s-telluride_path" type="text">
           </div>
           <div id="found" class="hint"></div>
-          <div class="row" id="helpers-row" hidden><button onclick="installHelpers(this)">Install missing helpers (ffmpeg, Deno)</button>
-            <span class="hint">Free programs the app needs to convert YouTube audio. Installed with Windows' winget.</span></div>
+          <div class="row" id="helpers-row" hidden><button onclick="installHelpers(this)">Install missing helpers</button>
+            <span class="hint" id="helper-hint">Free programs the app needs to convert YouTube audio.</span></div>
+          <p id="helper-result" class="hint" role="status"></p>
         </fieldset>
         <div class="row right"><button class="default" onclick="saveSettings()">OK, save</button></div>
       </div>
@@ -236,7 +237,7 @@
 
     <!-- LOG -->
     <section id="tab-log" class="tab-pane" hidden>
-      <div class="row log-tools"><button onclick="copyLog(this)">Copy log</button><button onclick="api('open_log')">Open log file</button><span class="hint">You can also select text below and press Ctrl+C.</span></div>
+      <div class="row log-tools"><button onclick="copyLog(this)">Copy log</button><button onclick="api('open_log')">Open log file</button><span class="hint">You can also select text below and press <span id="copy-shortcut">Ctrl+C</span>.</span></div>
       <pre id="log" class="sunken scroll"></pre>
     </section>
   </div>
@@ -259,6 +260,8 @@
   </div>
 </dialog>
 
+<script src="bridge.js"></script>
+<script src="themes.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

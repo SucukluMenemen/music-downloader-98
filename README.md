@@ -2,7 +2,13 @@
 
 Desktop app (Windows 98 look) that takes a Spotify or YouTube Music link — track, album or playlist — and downloads every song.
 
-## Download
+## Tauri desktop preview
+
+The desktop port shares the original interface and Python audio engine. Rust hosts the window, native folder picker, confirmation dialogs and private engine process. No HTTP service runs for desktop commands. Spotify browser login still uses its temporary loopback callback. Select **Settings → Appearance** for macOS Light or Dark, or choose any of the five original themes. See the [theme guide](app/ui/THEMES.md).
+
+[Build, test and platform notes](docs/desktop.md) cover standard and portable packages for Apple Silicon, Windows x64 and Linux x64. Start with the [five-minute test drive](docs/testing.md).
+
+## Original Windows download
 Get **MusicDownloader98-win64.zip** from [Releases](../../releases/latest), unzip it anywhere and double-click
 `MusicDownloader98.exe`. No Python needed. aria2c is included; if ffmpeg or Deno are missing, the app offers a
 button in Settings that installs them with winget.

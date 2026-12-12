@@ -24,3 +24,11 @@ follow.json
 # Third-party tool binaries (download aria2 from https://github.com/aria2/aria2/releases)
 aria2-*/
 *.exe
+
+.DS_Store
+/src-tauri/target/
+/src-tauri/gen/
+/.venv/
+/build/
+/dist/
+/work/windows-*/

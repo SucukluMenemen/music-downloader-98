@@ -5,20 +5,76 @@ import ctypes
 import os
 import shutil
 import string
+import subprocess
+import sys
 import unicodedata
 
 AUDIO_EXT = (".mp3", ".flac", ".m4a", ".ogg", ".opus", ".wav")
 
 
+def is_within(path, root):
+    """Use path components and resolve symlinks, never string prefixes."""
+    try:
+        p, r = os.path.normcase(os.path.realpath(path)), os.path.normcase(os.path.realpath(root))
+        return os.path.commonpath([p, r]) == r
+    except (ValueError, TypeError):
+        return False
+
+
+def validate_drive(drive, library=None):
+    root = os.path.abspath(os.fspath(drive))
+    if (not os.path.ismount(root) or not os.path.isdir(os.path.join(root, ".rockbox"))
+            or os.path.realpath(root) == os.path.abspath(os.sep)):
+        raise ValueError("Select a mounted device containing a .rockbox folder.")
+    if library and (is_within(root, library) or is_within(library, root)):
+        raise ValueError("The library and iPod must be separate locations.")
+    for folder in ("Music", "Playlists", ".rockbox"):
+        if not is_within(os.path.join(root, folder), root):
+            raise ValueError("The iPod contains an unsafe folder link.")
+    return root
+
+
 def find_rockbox():
-    """Drive letters (e.g. 'E:\\') that hold a .rockbox folder."""
+    """Mounted volumes containing a .rockbox folder."""
+    roots = []
+    if os.name == "nt":
+        mask = ctypes.windll.kernel32.GetLogicalDrives()
+        for i, letter in enumerate(string.ascii_uppercase):
+            if mask & (1 << i) and letter not in "AB":
+                root = f"{letter}:\\"
+                if ctypes.windll.kernel32.GetDriveTypeW(root) in (2, 3):
+                    roots.append(root)
+    else:
+        for base in ("/Volumes", "/media", "/run/media", "/mnt"):
+            try:
+                for entry in os.scandir(base):
+                    if entry.is_dir():
+                        roots.append(entry.path)
+                        if base in ("/media", "/run/media"):
+                            try:
+                                roots.extend(e.path for e in os.scandir(entry.path) if e.is_dir())
+                            except OSError:
+                                pass
+            except OSError:
+                pass
+        if sys.platform.startswith("linux"):
+            try:
+                with open("/proc/self/mounts", encoding="utf-8") as mounts:
+                    for line in mounts:
+                        fields = line.split()
+                        if len(fields) > 1:
+                            root = fields[1]
+                            for code, char in ((r"\040", " "), (r"\011", "\t"), (r"\134", "\\")):
+                                root = root.replace(code, char)
+                            roots.append(root)
+            except OSError:
+                pass
     found = []
-    mask = ctypes.windll.kernel32.GetLogicalDrives()
-    for i, letter in enumerate(string.ascii_uppercase):
-        if mask & (1 << i) and letter not in "AB":
-            root = f"{letter}:\\"
-            if ctypes.windll.kernel32.GetDriveTypeW(root) in (2, 3) and os.path.isdir(os.path.join(root, ".rockbox")):
-                found.append(root)
+    for root in dict.fromkeys(roots):
+        try:
+            found.append(validate_drive(root))
+        except (ValueError, OSError):
+            pass
     return found
 
 
@@ -63,6 +119,8 @@ def clean(name):
 
 def _rel(library, src):
     """Path on the iPod, relative to its Music folder, with emoji removed from every part."""
+    if not is_within(src, library):
+        raise ValueError("Song path is outside the library.")
     parts = os.path.relpath(src, library).split(os.sep)
     parts = [clean(os.path.splitext(x)[0]) + os.path.splitext(x)[1] if i == len(parts) - 1 else clean(x)
              for i, x in enumerate(parts)]
@@ -70,7 +128,10 @@ def _rel(library, src):
 
 
 def _ipod_path(library, drive, src):
-    return os.path.join(drive, "Music", _rel(library, src))
+    target = os.path.join(drive, "Music", _rel(library, src))
+    if not is_within(target, os.path.join(drive, "Music")):
+        raise ValueError("Unsafe destination link on the iPod.")
+    return target
 
 
 def _ipod_playlists(drive):
@@ -85,6 +146,7 @@ def _ipod_playlists(drive):
 
 def plan(library, playlists_dir, drive):
     """What's on the iPod now and what a sync would do, per playlist and song, plus space."""
+    drive = validate_drive(drive, library)
     dest_root = os.path.join(drive, "Music")
     files = library_files(library, playlists_dir)
     songs_all = [f for f in files if f.lower().endswith(AUDIO_EXT)]
@@ -171,6 +233,7 @@ def sync(library, playlists_dir, drive, log, progress=lambda **k: None, delete_e
          cancelled=lambda: False, only_playlists=None, loose=True, drop_playlists=()):
     """Mirror the library (or only the songs of the chosen playlists) to <drive>\\Music.
     Returns (copied, skipped, deleted)."""
+    drive = validate_drive(drive, library)
     dest_root = os.path.join(drive, "Music")
     files = library_files(library, playlists_dir)
     if only_playlists is not None:
@@ -178,6 +241,9 @@ def sync(library, playlists_dir, drive, log, progress=lambda **k: None, delete_e
         if loose:                               # also songs that aren't in any playlist
             chosen |= {os.path.normcase(f) for f in files} - {os.path.normcase(s) for songs in playlist_songs(playlists_dir).values() for s in songs}
         files = [f for f in files if os.path.normcase(f) in chosen]
+    targets = [_ipod_path(library, drive, src) for src in files]
+    if len({os.path.normcase(p).casefold() for p in targets}) != len(targets):
+        raise ValueError("Two library files have the same Rockbox destination name.")
     need = []
     for src in files:
         dst = _ipod_path(library, drive, src)
@@ -207,7 +273,7 @@ def sync(library, playlists_dir, drive, log, progress=lambda **k: None, delete_e
         except InterruptedError:
             break
         raw = os.path.join(dest_root, os.path.relpath(src, library))
-        if raw != dst and os.path.exists(raw):    # older copy with emoji in its path
+        if raw != dst and is_within(raw, dest_root) and os.path.exists(raw):    # older copy with emoji in its path
             try:
                 os.remove(raw)
             except OSError:
@@ -252,8 +318,10 @@ def _playlists(library, playlists_dir, drive, only=None):
         for line in lines:
             if line and not line.startswith("#"):
                 p = line if os.path.isabs(line) else os.path.abspath(os.path.join(playlists_dir, line))
-                if os.path.normcase(p).startswith(lib):
+                if is_within(p, lib):
                     line = "/Music/" + _rel(library, p).replace("\\", "/")
+                else:
+                    continue
             elif line.startswith("#PLAYLIST:"):
                 line = "#PLAYLIST:" + clean(line[10:])
             elif line.startswith("#EXTINF:") and "," in line:
@@ -267,12 +335,26 @@ def _playlists(library, playlists_dir, drive, only=None):
                     os.remove(os.path.join(out_dir, old))
                 except OSError:
                     pass
-        with open(os.path.join(out_dir, target), "w", encoding="utf-8", newline="\n") as f:
+        target = os.path.join(out_dir, target)
+        if not is_within(target, out_dir):
+            raise ValueError("Unsafe playlist destination link.")
+        with open(target, "w", encoding="utf-8", newline="\n") as f:
             f.write("\n".join(out) + "\n")
 
 
 def eject(drive):
     """Safely remove the iPod, like 'Eject' in Explorer. Returns (ok, message)."""
+    drive = validate_drive(drive)
+    if os.name != "nt":
+        try:
+            command = (["diskutil", "eject", drive] if sys.platform == "darwin"
+                       else ["udisksctl", "unmount", "-b", _linux_device(drive), "--no-user-interaction"])
+            result = subprocess.run(command, capture_output=True, text=True, timeout=30)
+        except (OSError, ValueError, subprocess.SubprocessError) as ex:
+            return False, f"Could not eject the iPod: {ex}"
+        if result.returncode:
+            return False, result.stderr.strip() or "The device is still in use."
+        return True, "iPod ejected. You can unplug it now."
     import time
     import pythoncom
     import win32com.client
@@ -293,3 +375,12 @@ def eject(drive):
             return True, f"iPod ejected. You can unplug it now."
     return False, ("Windows couldn't eject the iPod because something is still using it. Close any Explorer "
                    "window or player showing the iPod and try again.")
+
+
+def _linux_device(drive):
+    result = subprocess.run(["findmnt", "--noheadings", "--output", "SOURCE", "--target", drive],
+                            capture_output=True, text=True, timeout=10, check=True)
+    device = result.stdout.strip()
+    if not device.startswith("/dev/") or "\n" in device:
+        raise ValueError("Could not identify the mounted iPod device.")
+    return device

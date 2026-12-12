@@ -1,11 +1,3 @@
-// ---------------------------------------------------------------- themes
-function setTheme(name) {
-  document.body.dataset.theme = name;
-  localStorage.setItem("theme", name);
-}
-const THEMES = ["win98", "wood", "portable", "hifi", "dark"];
-setTheme(THEMES.includes(localStorage.getItem("theme")) ? localStorage.getItem("theme") : "win98");
-
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const collapsed = {};
@@ -20,7 +12,8 @@ const SORTERS = {
 let singleList = localStorage.getItem("singleList") === "1";
 function toggleSingle() {
   singleList = !singleList;
-  localStorage.setItem("singleList", singleList ? "1" : "");
+  if (window.md98Portable) api("save_settings", {portable_single: singleList});
+  else localStorage.setItem("singleList", singleList ? "1" : "");
   refresh();
 }
 function sortItems(items) {
@@ -75,8 +68,8 @@ function fmtEta(s) {
 async function go() {
   const url = $("url").value.trim();
   if (!url) return;
-  $("url").value = "";
   await api("add", url);
+  if ($("url").value.trim() === url) $("url").value = "";
   tab("downloads");
   refresh();
 }
@@ -250,7 +243,12 @@ async function syncAll() {
   $("sb-main").textContent = `Syncing ${n} saved playlist(s): songs you already have are skipped, only new or missing ones download.`;
 }
 
+async function confirmChange(message) {
+  return window.__TAURI__ ? api("confirm_change", message) : confirm(message);
+}
+
 async function upgrade(mode) {
+  if (!await confirmChange("Replace matching MP3s in the library with higher quality copies?")) return;
   const n = await api("start_upgrade", mode);
   $("sb-main").textContent = n ? `Looking for better versions of ${n} MP3(s)...` : "No MP3s to upgrade.";
   tab("downloads");
@@ -268,11 +266,11 @@ async function loadSettings() {
     const el = $("s-" + k);
     if (!el) continue;
     if (el.type === "checkbox") el.checked = !!s[k];
-    else if (el.type === "password") { el.value = ""; el.placeholder = s[k + "_set"] ? "(saved - type to change)" : ""; }
+    else if (el.type === "password") { el.value = ""; el.placeholder = s[k + "_set"] ? (s._portable ? "(this session only)" : "(saved - type to change)") : ""; }
     else el.value = s[k] ?? "";
   }
   $("sp-state").textContent = s._spotify_logged_in ? "Logged in." : s.spotify_client_id ? "Not logged in." : "";
-  const f = s._found;
+  const f = s._found || {};
   $("helpers-row").hidden = !!(f.ffmpeg && f.deno);
   if (!(f.ffmpeg && f.deno) && !sessionStorage.helpersAsked) { sessionStorage.helpersAsked = 1; setTimeout(() => tab("settings"), 500); }
   $("found").innerHTML = `Found: aria2c ${f.aria2c ? "&#10003;" : "&#10007; missing"} &nbsp; ffmpeg ${f.ffmpeg ? "&#10003;" : "&#10007; missing"} &nbsp; FrostWire ${f.telluride ? "&#10003;" : "&#10007; missing"} &nbsp; Deno (YouTube helper) ${f.deno ? "&#10003;" : "&#10007; missing"}`;
@@ -332,7 +330,22 @@ async function spotifyLogin() {
 
 window.addEventListener("pywebviewready", () => {
   ready = true;
-  refresh();
+  if (window.md98Portable) {
+    document.querySelector("#main > .title-bar .title-bar-text").append(" · Portable");
+    $("storage-note").textContent = "Portable mode saves settings, history and music in Data next to the app. Passwords and login tokens expire when you quit.";
+    $("browse-output").hidden = true;
+    for (const key of ["output_dir", "playlist_dir", "aria2c_path", "ffmpeg_path", "telluride_path"]) {
+      $("s-" + key).readOnly = true;
+    }
+    api("get_settings").then(s => {
+      setTheme(s.portable_theme, false);
+      singleList = !!s.portable_single;
+      for (const [key, width] of Object.entries(JSON.parse(s.portable_columns || "{}"))) {
+        if (/^c-[a-z]+$/.test(key) && Number.isFinite(width)) colWidths[key] = width;
+      }
+      applyColWidths();
+    });
+  }
   pollLoop();
 });
 renderJobs([]);
@@ -374,7 +387,8 @@ document.addEventListener("mouseup", () => {
   colDrag = null;
   window._justResized = true;
   setTimeout(() => (window._justResized = false), 50);
-  localStorage.setItem("colWidths", JSON.stringify(colWidths));
+  if (window.md98Portable) api("save_settings", {portable_columns: JSON.stringify(colWidths)});
+  else localStorage.setItem("colWidths", JSON.stringify(colWidths));
 });
 // a click that ends a resize shouldn't also sort the column
 document.addEventListener("click", (e) => { if (e.target.closest("table.list th") && window._justResized) e.stopPropagation(); }, true);
@@ -414,6 +428,9 @@ async function ipodGo() {
   const loose = sel.has(LOOSE);
   const drop = [...p.playlists.filter((l) => l.on_ipod && !sel.has(l.name)).map((l) => l.name),
                 ...p.only_on_ipod_playlists.filter((l) => !sel.has(ONLY + l.name)).map((l) => l.name)];
+  const prune = $("s-ipod_delete_extra").checked;
+  if (prune && !await confirmChange("Remove audio outside the selected playlists and loose tracks from " + p.drive + "? This includes files found only on the device.")) return;
+  await api("save_settings", {ipod_delete_extra: prune});
   $("ipod-pick").hidden = true;
   $("ipod-state").textContent = "Syncing...";
   const r0 = await api("ipod_sync", p.drive, picked, loose, drop);
@@ -466,12 +483,12 @@ function findDupes() {
         g.map((grp) => grp.map((f, n) => `<tr${n === 0 ? ' style="font-weight:bold"' : ""} title="${esc(f.path)}">
           <td>${esc(f.rel)}</td><td>${esc(f.quality)}</td><td class="c-size">${fmtSize(f.size)}</td>
           <td style="text-align:right"><button class="small" onclick="api('show_file', ${esc(JSON.stringify(f.path))})">Show</button>
-          <button class="small" onclick="recycleFile(this, ${esc(JSON.stringify(f.path))})">Recycle Bin</button></td></tr>`).join("") +
+          <button class="small" onclick="recycleFile(this, ${esc(JSON.stringify(f.path))})">Move to trash</button></td></tr>`).join("") +
           '<tr><td colspan="4" style="height:6px"></td></tr>').join("") + "</tbody></table>";
   });
 }
 async function recycleFile(btn, path) {
-  if (!confirm("Move this file to the Recycle Bin?\n\n" + path)) return;
+  if (!await confirmChange("Move this file to the trash?\n\n" + path)) return;
   try { await api("recycle", path); btn.closest("tr").remove(); } catch (e) { alert(e); }
 }
 
@@ -532,7 +549,7 @@ function ipodDraw() {
       <div class="ip-pane"><div class="ip-head">On the iPod (${esc(p.drive)})<span class="hint">${left.length} playlists</span></div>
         <div class="sunken ip-list">${left.map((i) => ipodRow(i, true)).join("") || '<div class="empty">Nothing yet. Add playlists from the right.</div>'}</div></div>
       <div class="ip-mid"><button onclick="ipodAll(true)" title="Put all on the iPod">&laquo;</button><button onclick="ipodAll(false)" title="Take all off">&raquo;</button></div>
-      <div class="ip-pane"><div class="ip-head">On this PC<span class="hint">${right.length} more playlists</span></div>
+      <div class="ip-pane"><div class="ip-head">On this computer<span class="hint">${right.length} more playlists</span></div>
         <div class="sunken ip-list">${right.map((i) => ipodRow(i, false)).join("") || '<div class="empty">Every playlist is on the iPod.</div>'}</div></div>
     </div>
     <div class="ip-space" title="Used now / added by this sync / free after sync">
@@ -636,7 +653,7 @@ async function addPlaylist() {
   const box = $("pl-url");
   const urls = box.value.split(/\s+/).filter(Boolean);
   if (!urls.length) return;
-  for (const u of urls) await api("add", u);
+  await api("add", urls.join("\n"));
   box.value = "";
   tab("downloads");
   setTimeout(mySpotify, 4000);
@@ -663,15 +680,22 @@ async function mySpotify() {
 }
 async function addMySpotify() {
   const picks = [...document.querySelectorAll("#my-spotify input:checked:not(:disabled)")].map((i) => i.dataset.url);
-  for (const u of picks) await api("add", u);
+  if (picks.length) await api("add", picks.join("\n"));
   if (picks.length) { mySpotify(); tab("downloads"); }
 }
 
 async function installHelpers(btn) {
   btn.disabled = true; btn.textContent = "Installing... (a few minutes)";
-  const r = await api("install_helpers");
-  btn.textContent = r ? r.msg : "Failed"; btn.disabled = false;
-  loadSettings();
+  try {
+    const r = await api("install_helpers");
+    $("helper-result").textContent = typeof r === "string" ? r : (r && r.msg) || "Could not install helpers.";
+    await loadSettings();
+  } catch (e) {
+    $("helper-result").textContent = "Could not install helpers: " + e.message;
+  } finally {
+    btn.textContent = "Install missing helpers";
+    btn.disabled = false;
+  }
 }
 
 async function ipodEject() {

@@ -1,4 +1,4 @@
-"""Settings storage. Secrets are encrypted with Windows DPAPI (only this Windows user can read them)."""
+"""Settings storage with Windows DPAPI or the operating system credential store."""
 import base64
 import ctypes
 import ctypes.wintypes as wt
@@ -10,7 +10,23 @@ import shutil
 import threading
 
 APP_NAME = "Music Downloader 98"
-DATA_DIR = os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "MusicDownloader98")
+IS_WINDOWS = os.name == "nt"
+PORTABLE_DIR = os.environ.get("MD98_PORTABLE_DIR")
+if PORTABLE_DIR and not os.path.isabs(PORTABLE_DIR):
+    raise ValueError("Portable storage needs an absolute path.")
+
+
+def _data_dir():
+    if PORTABLE_DIR:
+        return os.path.realpath(PORTABLE_DIR)
+    if sys.platform == "win32":
+        return os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "MusicDownloader98")
+    if sys.platform == "darwin":
+        return os.path.expanduser("~/Library/Application Support/MusicDownloader98")
+    return os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "MusicDownloader98")
+
+
+DATA_DIR = _data_dir()
 SETTINGS_FILE = os.path.join(DATA_DIR, "settings.json")
 LOG_FILE = os.path.join(DATA_DIR, "app.log")
 os.makedirs(DATA_DIR, exist_ok=True)
@@ -69,8 +85,20 @@ DEFAULTS = {
     "spotify_redirect_port": 8765,
     "aria2c_path": "",
     "ffmpeg_path": "",
-    "telluride_path": r"C:\Program Files\FrostWire 7\telluride.exe",
+    "telluride_path": r"C:\Program Files\FrostWire 7\telluride.exe" if os.name == "nt" else (shutil.which("telluride") or ""),
 }
+
+
+PORTABLE_PATHS = ("output_dir", "playlist_dir", "aria2c_path", "ffmpeg_path", "telluride_path")
+if PORTABLE_DIR:
+    DEFAULTS.update(output_dir=os.path.join(DATA_DIR, "Music"), playlist_dir="", telluride_path="",
+                    portable_theme="win98", portable_columns="{}", portable_single=False)
+
+
+def playlist_entry(path, playlist_dir):
+    if PORTABLE_DIR:
+        return os.path.relpath(path, playlist_dir).replace(os.sep, "/")
+    return os.path.abspath(path)
 
 
 class _Blob(ctypes.Structure):
@@ -92,13 +120,27 @@ def _dpapi(data: bytes, protect: bool) -> bytes:
         kernel32.LocalFree(blob_out.pbData)
 
 
-def _enc(s: str) -> str:
-    return "dpapi:" + base64.b64encode(_dpapi(s.encode("utf-8"), True)).decode() if s else ""
+def _enc(s: str, key: str = "secret", clear: bool = False) -> str:
+    if IS_WINDOWS:
+        return "dpapi:" + base64.b64encode(_dpapi(s.encode("utf-8"), True)).decode() if s else ""
+    # Never fall back to plaintext if a keychain is unavailable or locked.
+    if not s and not clear:
+        return ""
+    import keyring
+    if s:
+        keyring.set_password(APP_NAME, key, s)
+        return "keyring:" + key
+    if keyring.get_password(APP_NAME, key) is not None:
+        keyring.delete_password(APP_NAME, key)
+    return ""
 
 
 def _dec(s: str) -> str:
     if not s:
         return ""
+    if s.startswith("keyring:"):
+        import keyring
+        return keyring.get_password(APP_NAME, s[8:]) or ""
     if s.startswith("dpapi:"):
         try:
             return _dpapi(base64.b64decode(s[6:]), False).decode("utf-8")
@@ -111,17 +153,22 @@ class Settings:
     def __init__(self):
         self._lock = threading.Lock()
         self.data = dict(DEFAULTS)
+        self._stored_secret_keys = set()
         os.makedirs(DATA_DIR, exist_ok=True)
         if os.path.exists(SETTINGS_FILE):
             try:
                 with open(SETTINGS_FILE, encoding="utf-8") as f:
                     stored = json.load(f)
+                if PORTABLE_DIR:
+                    for key in SECRET_KEYS + PORTABLE_PATHS:
+                        stored.pop(key, None)
+                self._stored_secret_keys = {k for k in SECRET_KEYS if stored.get(k)}
                 for k, v in stored.items():
                     self.data[k] = _dec(v) if k in SECRET_KEYS else v
                 if "quality_pref" not in stored:          # from the old "Prefer FLAC" checkbox
                     self.data["quality_pref"] = "flac_first" if stored.get("prefer_flac", True) else "mp3_first"
-            except Exception:
-                pass
+            except Exception as ex:
+                raise RuntimeError("Could not read settings or unlock the credential store; existing settings were preserved.") from ex
         if not self.data.get("migrated_best_mp3"):      # user's chosen order becomes the default once
             self.data["migrated_best_mp3"] = True
             self.data["quality_pref"] = "best_mp3"
@@ -142,6 +189,8 @@ class Settings:
     def update(self, values: dict):
         with self._lock:
             for k, v in values.items():
+                if PORTABLE_DIR and k in PORTABLE_PATHS:
+                    continue
                 if k in DEFAULTS:
                     if isinstance(DEFAULTS[k], bool):
                         v = bool(v)
@@ -151,43 +200,50 @@ class Settings:
             self.save()
 
     def save(self):
-        out = {k: (_enc(v) if k in SECRET_KEYS else v) for k, v in self.data.items()}
+        if PORTABLE_DIR:
+            # Credentials are session-only. Never import or change a host keychain.
+            out = {k: v for k, v in self.data.items() if k not in SECRET_KEYS + PORTABLE_PATHS}
+        else:
+            out = {k: (_enc(v, k, clear=k in self._stored_secret_keys) if k in SECRET_KEYS else v)
+                   for k, v in self.data.items()}
         tmp = SETTINGS_FILE + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(out, f, indent=2)
         os.replace(tmp, SETTINGS_FILE)
+        self._stored_secret_keys = {k for k in SECRET_KEYS if self.data.get(k)}
 
     def public(self) -> dict:
         """Settings for the UI: secrets are reported only as set / not set."""
         d = {k: v for k, v in self.data.items() if k not in SECRET_KEYS}
         for k in SECRET_KEYS:
             d[k + "_set"] = bool(self.data.get(k))
+        d["_portable"] = bool(PORTABLE_DIR)
         return d
 
     # ---- tool discovery -------------------------------------------------
     def aria2c(self) -> str | None:
-        cands = [self["aria2c_path"], shutil.which("aria2c")]
-        cands += glob.glob(os.path.join(PROJECT_DIR, "aria2-*", "aria2c.exe"))
-        cands += glob.glob(os.path.join(TOOLS_DIR, "**", "aria2c.exe"), recursive=True)
+        cands = [self["aria2c_path"], os.path.join(TOOLS_DIR, "aria2c"), shutil.which("aria2c")]
+        cands += glob.glob(os.path.join(PROJECT_DIR, "aria2-*", "aria2c.exe" if os.name == "nt" else "aria2c"))
+        cands += glob.glob(os.path.join(TOOLS_DIR, "**", "aria2c.exe" if os.name == "nt" else "aria2c"), recursive=True)
         return next((c for c in cands if c and os.path.isfile(c)), None)
 
     def ffmpeg_dir(self) -> str | None:
-        cands = [self["ffmpeg_path"], shutil.which("ffmpeg")]
+        cands = [self["ffmpeg_path"], os.path.join(TOOLS_DIR, "ffmpeg"), shutil.which("ffmpeg")]
         local = os.environ.get("LOCALAPPDATA", "")
         cands += glob.glob(os.path.join(local, "Microsoft", "WinGet", "Packages", "Gyan.FFmpeg*", "*", "bin", "ffmpeg.exe"))
-        cands += glob.glob(os.path.join(TOOLS_DIR, "**", "ffmpeg.exe"), recursive=True)
+        cands += glob.glob(os.path.join(TOOLS_DIR, "**", "ffmpeg.exe" if os.name == "nt" else "ffmpeg"), recursive=True)
         for c in cands:
             if c and os.path.isfile(c):
                 return os.path.dirname(c)
-            if c and os.path.isdir(c) and os.path.isfile(os.path.join(c, "ffmpeg.exe")):
+            if c and os.path.isdir(c) and os.path.isfile(os.path.join(c, "ffmpeg.exe" if os.name == "nt" else "ffmpeg")):
                 return c
         return None
 
     def deno(self) -> str | None:
         local = os.environ.get("LOCALAPPDATA", "")
-        cands = [shutil.which("deno")]
+        cands = [os.path.join(TOOLS_DIR, "deno"), shutil.which("deno")]
         cands += glob.glob(os.path.join(local, "Microsoft", "WinGet", "Packages", "DenoLand.Deno*", "deno.exe"))
-        cands += glob.glob(os.path.join(TOOLS_DIR, "**", "deno.exe"), recursive=True)
+        cands += glob.glob(os.path.join(TOOLS_DIR, "**", "deno.exe" if os.name == "nt" else "deno"), recursive=True)
         return next((c for c in cands if c and os.path.isfile(c)), None)
 
     def telluride(self) -> str | None:

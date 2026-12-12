@@ -1,0 +1,11 @@
+aioslsk==1.7.2
+yt-dlp[default]
+mutagen
+httpx
+requests
+dnspython
+psutil
+keyring
+send2trash
+numpy
+pywin32; sys_platform == "win32"
