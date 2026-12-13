@@ -34,11 +34,17 @@
       check(field.getBoundingClientRect().width > 0, "visible selector");
     }
     if (await invoke("test_audio")) {
-      const until = async (condition,name,limit = 110) => {
-        for (let i=0;i<limit;i++) { if (condition()) return; await wait(60); }
-        throw new Error(name + " " + ($("listen-message").textContent || $("engine-error")?.textContent || ""));
-      };
       const find = selector => document.querySelector(selector);
+      const currentTitle = () => find("#player-current .p-name")?.textContent;
+      const until = async (condition,name,limit = 110) => {
+        for (let i=0;i<limit;i++) { if (await condition()) return; await wait(60); }
+        throw new Error(name + " " + JSON.stringify({
+          track:currentTitle(), playing:document.body.dataset.playing, elapsed:$("seek").value,
+          duration:$("seek").max, repeat:find('#player [data-do="repeat"]')?.title,
+          hidden:document.hidden, error:$("engine-error")?.textContent,
+          message:$("listen-message").hidden ? undefined : $("listen-message").textContent
+        }));
+      };
       const click = selector => {
         const node = find(selector);
         check(node && !node.disabled, "click " + selector);
@@ -74,31 +80,42 @@
       $("listen-sort").value = "title";
       $("listen-sort").dispatchEvent(new Event("change",{bubbles:true}));
       click('#listen-actions [data-do="play-all"]');
+      check(currentTitle() === "Dawn", "first song in title order");
       await until(() => Number($("seek").value) > 0.1, "native audio advances");
       action("toggle");
       check(document.body.dataset.playing === "false", "pause");
       $("seek").value = "0.5";
       $("seek").dispatchEvent(new Event("change"));
-      await wait(250);
-      check(Number($("seek").value) >= 0.4,"seek while paused");
+      await until(async () => (await api("music_catalog")).session.position === 0.5, "save paused seek");
+      check(Number($("seek").value) === 0.5 && document.body.dataset.playing === "false","seek while paused");
       action("shuffle"); action("shuffle");
-      action("expand");
-      await until(() => $("player").classList.contains("p-expanded"),"expanded player");
-      await wait(1000);
-      if (macPlatform) check(await api("fullscreen"), "native full screen");
-      action("collapse");
-      await until(() => !$("player").classList.contains("p-expanded"),"exit full screen");
-      await wait(900);
       action("repeat"); action("repeat"); action("repeat");
+      check(find('#player [data-do="repeat"]').title === "Repeat off", "repeat cycle");
       action("queue");
       check(document.querySelectorAll(".p-queue-row").length === 2,"queue view");
       click('#up-next [data-do="queue"]');
       tab("downloads");
       check(!$("player").hidden,"persistent player");
       action("toggle");
-      await until(() => find("#player-current .p-name")?.textContent === "Dusk","advance after song end",190);
+      await until(() => Number($("seek").value) > 0.6 && currentTitle() === "Dawn","resume after seek");
+      await until(() => currentTitle() === "Dusk","advance after song end",190);
+      await until(() => Number($("seek").value) > 0.1, "next song plays");
       action("toggle");
-      await wait(300);
+      // Check the window transition separately from the end of the short first
+      // song. A macOS Spaces animation can temporarily obscure the webview.
+      action("expand");
+      await until(() => $("player").classList.contains("p-expanded"),"expanded player");
+      if (macPlatform) await until(() => api("fullscreen"), "native full screen");
+      await wait(1000);
+      action("collapse");
+      await until(() => !$("player").classList.contains("p-expanded"),"exit full screen");
+      if (macPlatform) await until(async () => !await api("fullscreen"), "leave native full screen");
+      await wait(900);
+      check(currentTitle() === "Dusk" && document.body.dataset.playing === "false", "full screen preserves pause");
+      const pausedAt = Number($("seek").value);
+      action("toggle");
+      await until(() => Number($("seek").value) > pausedAt + 0.1, "resume after full screen");
+      action("toggle");
       const result = await api("music_catalog");
       check(result.tracks.some(t => t.plays === 1 && t.title === "Dawn"), "count listened song");
       check(result.mixes[0].tracks.length === 1 && result.session.queue.length === 2, "save player session");

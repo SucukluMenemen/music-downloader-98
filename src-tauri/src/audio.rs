@@ -104,8 +104,15 @@ impl Transport {
                 rodio::mixer::mixer(1.try_into().unwrap(), 44100.try_into().unwrap());
             let player = Player::connect_new(&mixer);
             std::thread::spawn(move || {
+                // A sound card consumes 441 mono frames every 10 ms. Use
+                // absolute deadlines so late wakes on shared runners do not
+                // accumulate into slower and slower playback.
+                let mut next = Instant::now();
                 while output.nth(440).is_some() {
-                    std::thread::sleep(Duration::from_millis(10));
+                    next += Duration::from_millis(10);
+                    if let Some(delay) = next.checked_duration_since(Instant::now()) {
+                        std::thread::sleep(delay);
+                    }
                 }
             });
             return Ok(player);
