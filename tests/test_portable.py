@@ -1,5 +1,6 @@
 """Portable integration checks using temporary files and fake credential/device APIs."""
 import importlib
+import json
 import os
 from pathlib import Path
 import sys
@@ -80,12 +81,60 @@ class PortableTests(unittest.TestCase):
                 self.assertNotIn('slsk_password', settings.public())
                 self.assertTrue(settings.public()['slsk_password_set'])
                 original = Path(config.SETTINGS_FILE).read_bytes()
-                with patch.object(fake, 'get_password', side_effect=RuntimeError('locked')):
+                with patch.object(fake, 'get_password', side_effect=RuntimeError('locked')) as read:
+                    reopened = config.Settings()
+                    self.assertTrue(reopened.public()['slsk_password_set'])
+                    read.assert_not_called()
+                    self.assertEqual(Path(config.SETTINGS_FILE).read_bytes(), original)
+                    self.assertEqual(reopened['slsk_password'], '')
+                    self.assertEqual(reopened['slsk_password'], '')
+                    self.assertTrue(reopened.public()['slsk_password_locked'])
+                    read.assert_called_once()
+                    with patch.object(fake, 'set_password') as write, patch.object(fake, 'delete_password') as delete:
+                        reopened.update({'quality_pref':'mp3_first'})
+                        read.assert_called_once()
+                        write.assert_not_called()
+                        delete.assert_not_called()
+                    self.assertEqual(json.loads(Path(config.SETTINGS_FILE).read_text())['slsk_password'],
+                                     'keyring:slsk_password')
+                reopened.retry_secret('slsk_password')
+                self.assertEqual(reopened['slsk_password'], 'fixture-secret')
+                self.assertFalse(reopened.public()['slsk_password_locked'])
+                with patch.object(fake, 'set_password', side_effect=RuntimeError('locked')):
                     with self.assertRaises(RuntimeError):
-                        config.Settings()
-                self.assertEqual(Path(config.SETTINGS_FILE).read_bytes(), original)
+                        reopened.update({'slsk_password':'unsaved', 'use_soulseek':False})
+                self.assertEqual(reopened['slsk_password'], 'fixture-secret')
+                self.assertTrue(reopened['use_soulseek'])
                 settings.update({'slsk_password': ''})
                 self.assertNotIn((config.APP_NAME, 'slsk_password'), entries)
+
+    def test_library_and_settings_do_not_unlock_accounts(self):
+        from musicdl import config, listening
+        from main import Api
+        from threading import Lock
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp, "settings.json")
+            path.write_text(json.dumps(dict(output_dir=tmp, spotify_client_id="fixture",
+                slsk_username="fixture", slsk_password="keyring:slsk_password",
+                spotify_refresh_token="keyring:spotify_refresh_token",
+                spotify_client_secret="keyring:spotify_client_secret")))
+            with patch.object(config, "DATA_DIR", tmp), patch.object(config, "SETTINGS_FILE", str(path)), \
+                    patch.object(listening, "DATA_DIR", tmp), patch.object(config, "_dec") as read, \
+                    patch.object(config, "_enc") as write:
+                settings = config.Settings()
+                engine = types.SimpleNamespace(settings=settings, library={}, _store_lock=Lock())
+                library = listening.ListeningLibrary(engine)
+                self.assertEqual(library.catalog()["tracks"], [])
+                status = Api(engine).get_settings()
+                self.assertTrue(status["_spotify_logged_in"])
+                self.assertEqual(status["slsk_connect_on_start"], config.IS_WINDOWS)
+                self.assertTrue(all(k not in status for k in config.SECRET_KEYS))
+                settings.update({"smart_playlists": False})
+                read.assert_not_called()
+                write.assert_not_called()
+                saved = json.loads(path.read_text())
+                for key in config.SECRET_KEYS:
+                    self.assertEqual(saved[key], "keyring:" + key)
 
 
 if __name__ == '__main__':

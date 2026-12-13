@@ -27,6 +27,8 @@ cargo run --manifest-path src-tauri/Cargo.toml --locked -j 2
 
 The original Windows launcher in `app/main.py` still uses pywebview. Avoid running two copies against the same settings or library. The Tauri app uses macOS Keychain, Windows DPAPI or a Linux keyring. Settings live under the MusicDownloader98 folder in Application Support, APPDATA or XDG_CONFIG_HOME (default ~/.config).
 
+Local listening, browsing and ordinary preference changes do not request credentials. The account connection reads its saved login on demand. A denied request leaves the stored reference intact. Use **Settings → Soulseek account → Connect** to retry. The **Connect when the app opens** preference defaults to off on macOS and Linux and on for Windows. Enabled automatic downloads can still initiate account access.
+
 ## Release workflow
 
 The [desktop workflow](../.github/workflows/desktop.yml) runs checks on pushes and pull requests. A manual **Run workflow** builds all packages for inspection without modifying any release. When a GitHub release or prerelease is published from a revision containing the workflow, native runners build and test these artifacts.

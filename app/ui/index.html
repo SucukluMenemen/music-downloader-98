@@ -161,6 +161,7 @@
             <label for="s-slsk_password">Password</label><input id="s-slsk_password" type="password" autocomplete="new-password">
             <label for="s-slsk_listen_port">Listening port</label><input id="s-slsk_listen_port" type="number" class="num">
           </div>
+          <div class="row" id="slsk-startup"><input type="checkbox" id="s-slsk_connect_on_start"><label for="s-slsk_connect_on_start">Connect when the app opens</label><span class="hint">Leave off to connect on the first download.</span></div>
           <div class="row"><label>Give up on a user who hasn't started after</label><input id="s-slsk_start_seconds" type="number" min="5" class="num"><span class="hint">s</span></div>
           <div class="row"><label>Go to YouTube after</label><input id="s-slsk_max_queued" type="number" min="1" class="num"><span class="hint">users kept the song queued</span></div>
           <div class="row"><label>Switch user if slower than</label><input id="s-slsk_min_speed_kbps" type="number" class="num"><span class="hint">KB/s (checked after 20 s; 0 = never)</span></div>

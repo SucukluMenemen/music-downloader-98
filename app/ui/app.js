@@ -286,7 +286,7 @@ async function upgrade(mode) {
 
 // ---------------------------------------------------------------- settings
 const FIELDS = ["output_dir", "quality_pref", "slsk_max_connections", "slsk_new_per_second", "wishlist_days", "smart_playlists", "follow_enabled", "follow_artists", "auto_sync_hours", "replaygain", "lyrics", "slsk_min_mp3_kbps", "flac_to_mp3", "flac_mp3_kbps", "write_playlists", "playlist_dir", "sync_on_start", "use_soulseek", "use_youtube", "use_frostwire", "parallel_downloads", "youtube_parallel", "youtube_mp3_kbps", "max_download_kbps", "slsk_start_seconds", "slsk_max_queued",
-  "slsk_username", "slsk_password", "slsk_listen_port", "slsk_share_downloads", "slsk_upload_kbps", "slsk_upload_slots", "slsk_min_speed_kbps", "spotify_client_id", "spotify_client_secret",
+  "slsk_username", "slsk_password", "slsk_connect_on_start", "slsk_listen_port", "slsk_share_downloads", "slsk_upload_kbps", "slsk_upload_slots", "slsk_min_speed_kbps", "spotify_client_id", "spotify_client_secret",
   "aria2c_path", "ffmpeg_path", "telluride_path"];
 
 async function loadSettings() {
@@ -296,10 +296,15 @@ async function loadSettings() {
     const el = $("s-" + k);
     if (!el) continue;
     if (el.type === "checkbox") el.checked = !!s[k];
-    else if (el.type === "password") { el.value = ""; el.placeholder = s[k + "_set"] ? (s._portable ? "(this session only)" : "(saved - type to change)") : ""; }
+    else if (el.type === "password") {
+      el.value = "";
+      el.placeholder = s[k + "_locked"] ? "(saved login unavailable)" :
+        s[k + "_set"] ? (s._portable ? "(this session only)" : "(saved - type to change)") : "";
+    }
     else el.value = s[k] ?? "";
   }
-  $("sp-state").textContent = s._spotify_logged_in ? "Logged in." : s.spotify_client_id ? "Not logged in." : "";
+  $("sp-state").textContent = s.spotify_refresh_token_locked ? "Saved login unavailable." :
+    s._spotify_logged_in ? "Login saved." : s.spotify_client_id ? "Not logged in." : "";
   const f = s._found || {};
   $("helpers-row").hidden = !!(f.ffmpeg && f.deno);
   if (!(f.ffmpeg && f.deno) && !sessionStorage.helpersAsked) { sessionStorage.helpersAsked = 1; setTimeout(() => tab("settings"), 500); }
@@ -364,6 +369,7 @@ window.addEventListener("pywebviewready", () => {
     document.querySelector("#main > .title-bar .title-bar-text").append(" · Portable");
     $("storage-note").textContent = "Portable mode saves settings, history and music in Data next to the app. Passwords and login tokens expire when you quit.";
     $("browse-output").hidden = true;
+    $("slsk-startup").hidden = true;
     for (const key of ["output_dir", "playlist_dir", "aria2c_path", "ffmpeg_path", "telluride_path"]) {
       $("s-" + key).readOnly = true;
     }

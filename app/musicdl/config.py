@@ -44,6 +44,9 @@ DEFAULTS = {
     "flac_to_mp3": True,          # turn Soulseek FLACs into MP3 (except in the FLAC modes)
     "flac_mp3_kbps": 320,  # mp3_320_only / mp3_first / flac_first / flac_only / fastest
     "use_soulseek": True,
+    # macOS and Linux credential stores can prompt. Local listening should
+    # work without an account unlock, even with a previously saved password.
+    "slsk_connect_on_start": IS_WINDOWS,
     "use_youtube": True,
     "use_frostwire": True,
     "slsk_username": "",
@@ -153,7 +156,9 @@ class Settings:
     def __init__(self):
         self._lock = threading.Lock()
         self.data = dict(DEFAULTS)
-        self._stored_secret_keys = set()
+        self._protected = {}
+        self._pending = set()
+        self._locked = set()
         os.makedirs(DATA_DIR, exist_ok=True)
         if os.path.exists(SETTINGS_FILE):
             try:
@@ -162,9 +167,14 @@ class Settings:
                 if PORTABLE_DIR:
                     for key in SECRET_KEYS + PORTABLE_PATHS:
                         stored.pop(key, None)
-                self._stored_secret_keys = {k for k in SECRET_KEYS if stored.get(k)}
                 for k, v in stored.items():
-                    self.data[k] = _dec(v) if k in SECRET_KEYS else v
+                    if k in SECRET_KEYS and v and v.startswith(("keyring:", "dpapi:")):
+                        if v.startswith("keyring:") and v != "keyring:" + k:
+                            raise ValueError("Invalid credential reference")
+                        self._protected[k] = v
+                        self._pending.add(k)
+                    else:
+                        self.data[k] = v
                 if "quality_pref" not in stored:          # from the old "Prefer FLAC" checkbox
                     self.data["quality_pref"] = "flac_first" if stored.get("prefer_flac", True) else "mp3_first"
             except Exception as ex:
@@ -184,10 +194,33 @@ class Settings:
             self.data["slsk_start_seconds"] = 15
 
     def __getitem__(self, k):
+        # A local scan, opening Settings, or saving an unrelated preference
+        # must neither unlock nor replace a saved login. Only an account
+        # operation reads it. Do not retry on every song after a denial.
+        if k in self._pending:
+            with self._lock:
+                if k in self._pending:
+                    try:
+                        self.data[k] = _dec(self._protected[k])
+                    except Exception:
+                        self.data[k] = ""
+                    if not self.data[k]:
+                        self._locked.add(k)
+                    self._pending.remove(k)
         return self.data.get(k, DEFAULTS.get(k))
+
+    def retry_secret(self, key):
+        with self._lock:
+            if key in self._locked:
+                self._locked.remove(key)
+                self._pending.add(key)
+
+    def secret_locked(self, key):
+        return key in self._locked
 
     def update(self, values: dict):
         with self._lock:
+            changes = {}
             for k, v in values.items():
                 if PORTABLE_DIR and k in PORTABLE_PATHS:
                     continue
@@ -196,27 +229,40 @@ class Settings:
                         v = bool(v)
                     elif isinstance(DEFAULTS[k], int):
                         v = int(v)
-                    self.data[k] = v
-            self.save()
+                    changes[k] = v
+            previous = {k: self.data[k] for k in changes}
+            self.data.update(changes)
+            try:
+                self.save(changes)
+            except Exception:
+                self.data.update(previous)
+                raise
 
-    def save(self):
+    def save(self, changes=()):
         if PORTABLE_DIR:
             # Credentials are session-only. Never import or change a host keychain.
             out = {k: v for k, v in self.data.items() if k not in SECRET_KEYS + PORTABLE_PATHS}
         else:
-            out = {k: (_enc(v, k, clear=k in self._stored_secret_keys) if k in SECRET_KEYS else v)
-                   for k, v in self.data.items()}
+            out = self.data.copy()
+            for key in SECRET_KEYS:
+                if key in self._protected and key not in changes:
+                    out[key] = self._protected[key]
+                else:
+                    out[key] = _enc(self.data[key], key, clear=key in self._protected)
         tmp = SETTINGS_FILE + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(out, f, indent=2)
         os.replace(tmp, SETTINGS_FILE)
-        self._stored_secret_keys = {k for k in SECRET_KEYS if self.data.get(k)}
+        self._protected = {k: out[k] for k in SECRET_KEYS if out.get(k)}
+        self._pending.difference_update(changes)
+        self._locked.difference_update(changes)
 
     def public(self) -> dict:
         """Settings for the UI: secrets are reported only as set / not set."""
         d = {k: v for k, v in self.data.items() if k not in SECRET_KEYS}
         for k in SECRET_KEYS:
-            d[k + "_set"] = bool(self.data.get(k))
+            d[k + "_set"] = bool(self.data.get(k)) or k in self._protected
+            d[k + "_locked"] = self.secret_locked(k)
         d["_portable"] = bool(PORTABLE_DIR)
         return d
 

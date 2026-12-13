@@ -117,7 +117,7 @@ class Spotify:
     def _access_token(self):
         if self._token and time.time() < self._token_exp:
             return self._token
-        cid, secret = self.s["spotify_client_id"], self.s["spotify_client_secret"]
+        cid = self.s["spotify_client_id"]
         if cid and self.s["spotify_refresh_token"]:
             r = httpx.post("https://accounts.spotify.com/api/token", data={
                 "grant_type": "refresh_token", "refresh_token": self.s["spotify_refresh_token"], "client_id": cid})
@@ -127,6 +127,7 @@ class Spotify:
                     self.s.update({"spotify_refresh_token": tok["refresh_token"]})
                 self._token, self._token_exp = tok["access_token"], time.time() + tok["expires_in"] - 60
                 return self._token
+        secret = self.s["spotify_client_secret"] if cid else ""
         if cid and secret:
             r = httpx.post("https://accounts.spotify.com/api/token", data={"grant_type": "client_credentials"},
                            auth=(cid, secret))

@@ -171,7 +171,8 @@ class Engine:
         if not connect_soulseek:
             self.settings.data["use_soulseek"] = False
         elif self.settings["use_soulseek"] and self.settings["slsk_username"]:
-            threading.Thread(target=self.slsk.connect, daemon=True).start()
+            if self.settings["slsk_connect_on_start"]:
+                threading.Thread(target=self.slsk.connect, daemon=True).start()
             threading.Thread(target=self.slsk.watchdog, daemon=True, name="slsk-watchdog").start()
         if self.settings["sync_on_start"] and connect_soulseek:      # (not in tests)
             threading.Timer(3, self.sync_all).start()

@@ -164,7 +164,9 @@ class Api:
         d = s.public()
         d["_found"] = {"aria2c": s.aria2c() or "", "ffmpeg": s.ffmpeg_dir() or "", "telluride": s.telluride() or "",
                        "deno": s.deno() or ""}
-        d["_spotify_logged_in"] = self._e.spotify.logged_in()
+        # Reporting the saved session must never prompt for access to it.
+        d["_spotify_logged_in"] = bool(d["spotify_client_id"] and d["spotify_refresh_token_set"]
+                                       and not d["spotify_refresh_token_locked"])
         return d
 
     def save_settings(self, values):
@@ -194,6 +196,7 @@ class Api:
 
     def slsk_connect(self):
         self._e.slsk.disconnect()
+        self._e.settings.retry_secret("slsk_password")
         ok = self._e.slsk.connect(force=True)
         return {"ok": ok, "status": self._e.slsk.status}
 
@@ -209,7 +212,10 @@ class Api:
 
     def spotify_playlists(self):
         try:
+            self._e.settings.retry_secret("spotify_refresh_token")
             if not self._e.spotify.logged_in():
+                if self._e.settings.secret_locked("spotify_refresh_token"):
+                    return {"error": "Saved Spotify login is unavailable. Unlock it and try again."}
                 return {"error": "Log in to Spotify first (Settings > Spotify > Log in to Spotify...)."}
             return {"playlists": self._e.spotify.my_playlists()}
         except Exception as ex:

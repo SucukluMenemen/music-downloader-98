@@ -2,6 +2,10 @@
 
 Choose **Library** in the tab strip or the **View** menu. No streaming login is needed. The player reads the selected download folder, including existing tracks and their embedded artwork. Switch to another tab and playback continues in the bottom bar.
 
+Use the **standard** package to see your existing Downloads, Library and listening activity on this computer. The **portable** package starts with its own `Data/Music` folder. Each operating system has its own Tauri executable. Both editions bundle the Python download engine and use Rust for playback.
+
+On macOS and Linux, Soulseek connects when a download needs it. To sign in at launch instead, enable **Settings → Soulseek account → Connect when the app opens**. Windows defaults to connecting at launch. Scheduled downloads can also use saved credentials. You can decline a credential request and continue playing local music. **Connect** retries the saved Soulseek login. The portable edition keeps credentials only for the current session.
+
 ## Find and play music
 
 - **Songs** starts with the newest files. Search by title, artist or album. The menu at the upper right also sorts by play count, last played, artist, album and title.

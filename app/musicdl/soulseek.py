@@ -196,7 +196,8 @@ class SoulseekBackend:
                 self._stop_client()
             user, pw = self.s["slsk_username"], self.s["slsk_password"]
             if not user or not pw:
-                self.status = "No account set"
+                self.status = ("Password unavailable. Retry Connect in Settings"
+                               if self.s.secret_locked("slsk_password") else "No account set")
                 return False
             if self.loop is None:
                 self.loop = asyncio.new_event_loop()
@@ -280,7 +281,8 @@ class SoulseekBackend:
         while True:
             time.sleep(15)
             try:
-                if not (self.s["use_soulseek"] and self.s["slsk_username"]) or self.status in ("Not connected", "No account set"):
+                if (not (self.s["use_soulseek"] and self.s["slsk_username"])
+                        or self.s.secret_locked("slsk_password") or self.status in ("Not connected", "No account set")):
                     continue
                 if self.connected:
                     warned = False
