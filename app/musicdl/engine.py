@@ -841,6 +841,10 @@ class Engine:
     def _extras(self, path, t, it=None):
         """Volume levelling + lyrics for one file (each optional in Settings; failures only logged)."""
         s = self.settings
+        try:
+            art.shrink(path)                    # huge covers crash Rockbox on small iPods
+        except Exception as ex:
+            self.log(f"Couldn't shrink the cover of {t.label}: {ex}")
         if s["replaygain"]:
             try:
                 if it:

@@ -96,3 +96,73 @@ def add_cover(path, track, ffmpeg_dir, force=False):
         return False
     embed(path, jpeg)
     return True
+
+
+def _small_jpeg(data, size):
+    import io
+    from PIL import Image
+    im = Image.open(io.BytesIO(data)).convert("RGB")
+    w, h = im.size
+    side = min(w, h)
+    im = im.crop(((w - side) // 2, (h - side) // 2, (w - side) // 2 + side, (h - side) // 2 + side))
+    if side > size:
+        im = im.resize((size, size), Image.LANCZOS)
+    out = io.BytesIO()
+    im.save(out, "JPEG", quality=85, optimize=True)
+    return out.getvalue(), min(side, size)
+
+
+def _first_good(pics, size):
+    """The front cover (or any picture) that is a readable image, made small."""
+    for p in sorted(pics, key=lambda p: p.type != 3):
+        try:
+            return p, _small_jpeg(p.data, size)[0]
+        except Exception:
+            continue
+    raise ValueError("no readable cover image")
+
+
+def shrink(path, size=500, limit=200_000):
+    """Keep one cover, at most size x size and small: huge embedded art (some Soulseek files carry
+    several MB) makes Rockbox on small iPods run out of memory. Audio is not touched.
+    Returns True if the file was changed."""
+    ext = os.path.splitext(path)[1].lower()
+    if ext == ".mp3":
+        from mutagen.id3 import ID3, ID3NoHeaderError
+        try:
+            tags = ID3(path)
+        except ID3NoHeaderError:
+            return False
+        pics = tags.getall("APIC")
+        if not pics or (len(pics) == 1 and len(pics[0].data) <= limit):
+            return False
+        front, jpeg = _first_good(pics, size)
+        tags.delall("APIC")
+        front.data, front.mime, front.type = jpeg, "image/jpeg", 3
+        tags.add(front)
+        tags.save(path, v2_version=3)
+        return True
+    if ext == ".flac":
+        from mutagen.flac import FLAC, Picture
+        f = FLAC(path)
+        if not f.pictures or (len(f.pictures) == 1 and len(f.pictures[0].data) <= limit):
+            return False
+        front, jpeg = _first_good(f.pictures, size)
+        side = size
+        pic = Picture()
+        pic.type, pic.mime, pic.width, pic.height, pic.depth, pic.data = 3, "image/jpeg", side, side, 24, jpeg
+        f.clear_pictures()
+        f.add_picture(pic)
+        f.save()
+        return True
+    if ext == ".m4a":
+        from mutagen.mp4 import MP4, MP4Cover
+        f = MP4(path)
+        covers = f.tags.get("covr") if f.tags else None
+        if not covers or (len(covers) == 1 and len(bytes(covers[0])) <= limit):
+            return False
+        jpeg, _ = _small_jpeg(bytes(covers[0]), size)
+        f.tags["covr"] = [MP4Cover(jpeg, imageformat=MP4Cover.FORMAT_JPEG)]
+        f.save()
+        return True
+    return False
