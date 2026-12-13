@@ -29,6 +29,7 @@ def elf(path):
 
 def main(appdir):
     library = appdir / "usr/lib"
+    private = library / "music-downloader-98/engine/_internal"
     queue = [path for path in appdir.rglob("*") if path.is_file() and elf(path)]
     seen = set()
     copied = []
@@ -47,6 +48,10 @@ def main(appdir):
             source = Path(match.group(1))
             if any(fnmatch.fnmatch(source.name, pattern) for pattern in HOST):
                 continue
+            # PyInstaller supplies its own search path. Do not mix private
+            # wheel libraries (including Pillow codecs) into the GTK runtime.
+            if source.resolve().is_relative_to(private):
+                continue
             target = library / source.name
             if not target.exists():
                 shutil.copy2(source.resolve(), target)
@@ -54,9 +59,9 @@ def main(appdir):
                 queue.append(target)
     # RPATH supports WebKit children and direct helper execution as well as AppRun.
     for binary in seen:
-        # PyInstaller's bootloader has an appended archive; rewriting its ELF
-        # layout can invalidate the archive. Static executables need no RPATH.
-        if binary.name == "md98":
+        # Preserve the frozen loader's appended archive and the RPATHs of
+        # extension modules and their private, sometimes symlinked libraries.
+        if binary.name == "md98" or binary.is_relative_to(private):
             continue
         dynamic = subprocess.check_output(["readelf", "-d", str(binary)], text=True)
         if "(NEEDED)" not in dynamic:
