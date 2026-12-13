@@ -11,12 +11,17 @@ def verify(app):
     engine = app.resolve() / "Contents/Resources/engine"
     tools = engine / "tools"
     with tempfile.TemporaryDirectory() as home:
-        env = dict(HOME=home, TMPDIR=home, PATH="/usr/bin:/bin", PYTHONUTF8="1")
+        # A build machine has Homebrew's OpenSSL providers. Make sure a clean
+        # Mac can run the packaged downloader without silently picking them up.
+        env = dict(HOME=home, TMPDIR=home, PATH="/usr/bin:/bin", PYTHONUTF8="1",
+                   OPENSSL_MODULES=str(Path(home) / "missing-providers"))
 
         def run(*args):
             return subprocess.check_output(args, env=env, text=True, timeout=30, cwd=home)
 
         assert run(tools / "deno", "eval", "console.log(21 * 2)").strip() == "42"
+        assert (tools / "legacy.dylib").is_file()
+        assert (engine / "_internal/certifi/cacert.pem").stat().st_size > 0
         assert "aria2 version" in run(tools / "aria2c", "--version")
         run(tools / "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=duration=0.25",
             "-c:a", "libmp3lame", "sample.mp3")

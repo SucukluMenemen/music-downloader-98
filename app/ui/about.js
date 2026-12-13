@@ -44,7 +44,7 @@
   function populate(info, settings) {
     const platform = info ? [names[info.platform] || info.platform, names[info.arch] || info.arch].join(" · ") :
       tauri ? "Desktop" : "Windows";
-    const version = info?.version ? "Version " + info.version : tauri ? "Desktop preview" : "Classic Windows edition";
+    const version = info?.version ? "Version " + info.version : tauri ? "Tauri desktop" : "Classic Windows edition";
     const revision = /^[a-f0-9]{7,64}$/i.test(info?.revision || "") ? info.revision.slice(0,9) : "";
     const theme = THEME_REGISTRY.find(t => t.id === document.body.dataset.theme)?.label;
     $("about-version").textContent = [version,edition,revision].filter(Boolean).join(" · ");

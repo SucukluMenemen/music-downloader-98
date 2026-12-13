@@ -1,4 +1,4 @@
-# Desktop preview
+# Music Downloader 98 desktop
 
 ## Running locally
 
@@ -37,7 +37,7 @@ The [desktop workflow](../.github/workflows/desktop.yml) runs checks on pushes a
 
 | Target | Standard | Portable |
 | --- | --- | --- |
-| macOS Apple Silicon | App ZIP | App folder ZIP |
+| macOS 15 or newer, Apple Silicon | App ZIP | App folder ZIP |
 | Windows x64 | Folder ZIP | Folder ZIP |
 | Linux x64, Ubuntu 24.04 baseline | AppImage | AppImage folder ZIP |
 
@@ -78,9 +78,9 @@ The last two commands run the Mac webview smoke check with a temporary home. Reb
 
 The [Linux runner](../tests/linux/README.md) and [Windows runner](../tests/windows/README.md) execute the native webview and require a completion signal as well as a successful exit. The GitHub Actions matrix invokes them on the corresponding operating systems.
 
-## Next steps
+## Further development
 
-1. Compare the [interactive playback concepts](player-options.html). They use generated audio. The desktop app does not load the demo or touch the music library for this preview.
+1. The [original playback concepts](player-options.html) use generated audio. The desktop app does not load the demo or touch the music library for this preview.
 2. Keep the existing provider integrations while measuring cold start, large library scans and queue refresh with representative data. Rust now validates and deduplicates pasted links before one batch crosses the process boundary.
 3. Move the largest measured local bottleneck first. For indexing, compare search results, metadata, duplicate matches and scan times against the existing engine before switching. Keep device writes and deletion behind fixture tests. Replacing the Soulseek client and maintaining a YouTube extractor are separate projects.
 

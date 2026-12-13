@@ -25,7 +25,8 @@ jobs:
       fail-fast: false
       max-parallel: 2
       matrix:
-        os: [macos-latest, windows-latest, ubuntu-24.04]
+        # Homebrew bottles target the runner's OS. Keep Sequoia support.
+        os: [macos-15, windows-latest, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 70
     env:

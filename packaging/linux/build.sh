@@ -80,7 +80,11 @@ if [[ ! -x "$tool" ]]; then
     chmod +x "$tool"
 fi
 echo 'ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0  '"$tool" | sha256sum --check --status
-APPIMAGE_EXTRACT_AND_RUN=1 ARCH=x86_64 "$tool" "$appdir" "$repo/dist/MusicDownloader98-linux-x64.AppImage"
+# Lossless compression keeps the bundled WebKit and media tools intact. Use
+# larger blocks than appimagetool's 16 KiB xz default for these large libraries.
+APPIMAGE_EXTRACT_AND_RUN=1 ARCH=x86_64 "$tool" --comp xz \
+    --mksquashfs-opt=-b --mksquashfs-opt=256K \
+    "$appdir" "$repo/dist/MusicDownloader98-linux-x64.AppImage"
 chmod +x dist/MusicDownloader98-linux-x64.AppImage
 # Verify the actual SquashFS contents as well; no FUSE mount is needed in CI.
 mkdir "$stage/extracted"

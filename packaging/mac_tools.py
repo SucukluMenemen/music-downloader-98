@@ -18,6 +18,13 @@ def bundle(dest):
     notices = dest.parent / "ThirdParty"
     notices.mkdir()
     queue = [Path(shutil.which(name) or name).resolve(strict=True) for name in TOOLS]
+    # aria2 opens this OpenSSL provider with dlopen. It is absent from otool -L.
+    # Use the exact same Homebrew keg as aria2's crypto library.
+    aria = next(p for p in queue if p.name == "aria2c")
+    crypto, = (Path(dep).resolve(strict=True) for dep in linked(aria)
+               if Path(dep).name == "libcrypto.3.dylib")
+    provider = (crypto.parent / "ossl-modules/legacy.dylib").resolve(strict=True)
+    queue.append(provider)
     origins, versions = {}, {}
     while queue:
         src = queue.pop()
@@ -39,7 +46,7 @@ def bundle(dest):
         shutil.copyfile(src, target)
         target.chmod(0o755)
         edits = []
-        if src.suffix == ".dylib":
+        if src.suffix == ".dylib" and src != provider:
             edits.extend(["-id", "@loader_path/" + target.name])
         for dep in linked(src):
             if dep.startswith(("/System/", "/usr/lib/")):
@@ -62,6 +69,11 @@ def bundle(dest):
                 continue
             if not dep.startswith("@loader_path/") or not (dest / dep.split("/", 1)[1]).is_file():
                 raise RuntimeError(f"Nonportable dependency {item.name}: {dep}")
+    # Scope the provider directory and CA bundle to aria2, including when
+    # launched by yt-dlp from a moved portable folder with spaces in its name.
+    (dest / "aria2c").rename(dest / "aria2c-bin")
+    shutil.copyfile(Path(__file__).with_name("mac_aria2c.sh"), dest / "aria2c")
+    (dest / "aria2c").chmod(0o755)
 
 
 if __name__ == "__main__":

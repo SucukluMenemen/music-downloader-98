@@ -1,17 +1,19 @@
 # Music Downloader 98
 
-Desktop app (Windows 98 look) that takes a Spotify or YouTube Music link — track, album or playlist — and downloads every song.
+Download tracks, albums and playlists from supported links, then browse and play your local collection. Choose a classic Windows 98 look or a macOS theme.
 
-## Tauri desktop preview
+## Tauri desktop
 
-**Library** plays local music with artwork, artist and album browsing, personal playlists, stars, play counts, shuffle, repeat and a full-screen player. Downloads now survives restarts. Earlier playlists are recovered from saved History and local files. See the [player and queue guide](docs/player.md).
+Get the [latest release](../../releases/latest) for Apple Silicon Macs, Windows x64 or Linux x64. Choose standard to use the current profile, or portable for a separate, movable folder. Unzip the entire package before starting it. The standard Linux download is an AppImage.
+
+**Library** plays local music with artwork, artist and album browsing, personal playlists, stars, play counts, shuffle, repeat and a full-screen player. The Downloads tab keeps jobs across restarts and recovers matching files from saved History and local playlists. See the [player and queue guide](docs/player.md).
 
 The desktop port shares the original interface and Python audio engine. Rust hosts the window, native folder picker, confirmation dialogs and private engine process. No HTTP service runs for desktop commands. Spotify browser login still uses its temporary loopback callback. Select **Settings → Appearance** for macOS Light or Dark, or choose any of the five original themes. See the [theme guide](app/ui/THEMES.md).
 
 [Build, test and platform notes](docs/desktop.md) cover standard and portable packages for Apple Silicon, Windows x64 and Linux x64. Start with the [five-minute test drive](docs/testing.md).
 
 ## Original Windows download
-Get **MusicDownloader98-win64.zip** from [Releases](../../releases/latest), unzip it anywhere and double-click
+Get **MusicDownloader98-win64.zip** from [v1.1](../../releases/tag/v1.1), unzip it anywhere and double-click
 `MusicDownloader98.exe`. No Python needed. aria2c is included; if ffmpeg or Deno are missing, the app offers a
 button in Settings that installs them with winget.
 
