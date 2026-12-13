@@ -5,14 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Music Downloader 98 — Download and play music offline</title>
   <meta name="description" content="Turn track, album and playlist links into a local music library. Download Music Downloader 98 for macOS, Windows and Linux in standard or portable editions.">
-  <meta name="theme-color" content="#0524b1">
+  <meta name="theme-color" content="#ffffff">
   <meta property="og:title" content="Music Downloader 98">
   <meta property="og:description" content="Save music to your computer and listen offline on macOS, Windows and Linux.">
   <meta property="og:type" content="website">
   <meta property="og:image" content="https://sucuklumenemen.github.io/music-downloader-98/site/images/cover.webp">
   <meta property="og:image:alt" content="Music Downloader 98 and a silver portable CD player on a sunny hillside.">
   <link rel="icon" href="site/images/disc.svg" type="image/svg+xml">
-  <link rel="preload" href="site/images/meadow.webp" as="image">
   <link rel="stylesheet" href="site/style.css">
   <script defer src="site/tour.js"></script>
 </head>
@@ -29,54 +28,59 @@
       <path d="M1 1h7v2H3v5H1zm11 0h7v7h-2V3h-5zM1 12h2v5h5v2H1zm16 0h2v7h-7v-2h5z"/>
     </symbol>
   </svg>
-  <header class="sky" id="top">
+  <header id="top">
     <nav class="wrap" aria-label="Main">
       <a class="brand" href="#top" aria-label="MD98 home">
-        <img src="site/images/disc.svg" width="38" height="38" alt="">MD98
+        <img src="site/images/disc.svg" width="32" height="32" alt="">MD98
       </a>
       <a href="#preview">Preview</a>
       <a href="#downloads">Downloads</a>
       <a class="github" href="https://github.com/SucukluMenemen/music-downloader-98">GitHub <svg aria-hidden="true"><use href="#out"/></svg></a>
     </nav>
     <div class="wrap lead">
-      <h1>Music<br>Downloader <span>98</span></h1>
-      <p>Paste a link from Spotify, YouTube or Deezer.<br class="wide"> Build a local music library and listen offline.</p>
-      <div class="start">
-        <a class="cta" href="#downloads"><svg aria-hidden="true"><use href="#get"/></svg>Download app</a>
-        <span>macOS · Windows · Linux</span>
+      <div>
+        <h1>Music<br>Downloader <span>98</span></h1>
+        <p>Paste a Spotify, YouTube or Deezer link.<br class="wide"> Build a local library and listen offline.</p>
+        <div class="start">
+          <a class="cta" href="#downloads"><svg aria-hidden="true"><use href="#get"/></svg>Download app</a>
+          <span>macOS · Windows · Linux</span>
+        </div>
       </div>
+      <img class="artwork" src="site/images/meadow.webp" width="1881" height="836" fetchpriority="high" alt="Pixel art of a portable CD player and headphones in a sunny meadow.">
     </div>
   </header>
   <main>
-    <section class="wrap tour" id="preview" aria-labelledby="preview-title">
-      <h2 id="preview-title">Inside the app</h2>
-      <div class="choices" aria-label="App screenshots" role="group">
-        <a class="choice" href="site/images/albums.webp" aria-current="true" data-theme="macOS Dark" data-alt="The Library in macOS Dark with a grid of colorful album covers and playback controls.">
-          <img src="site/images/disc.svg" width="36" height="36" alt="">
-          <span><strong>Library</strong><span>Browse by artist or album, star favorites and sort by newest or most played.</span></span>
-        </a>
-        <a class="choice" href="site/images/downloads.webp" data-theme="Windows 98" data-alt="The Windows 98 Downloads tab with a playlist in progress and five completed groups.">
-          <img src="site/images/folder.svg" width="36" height="36" alt="">
-          <span><strong>Downloads</strong><span>Queue tracks, albums or playlists. Resume unfinished songs after a restart.</span></span>
-        </a>
-        <a class="choice" href="site/images/playlists.webp" data-theme="macOS Light" data-alt="Local playlists with cover art mosaics in the macOS Light theme.">
-          <img src="site/images/tape.svg" width="36" height="36" alt="">
-          <span><strong>Playlists</strong><span>Make your own mixes, play local M3U files or save the current queue as a playlist.</span></span>
-        </a>
-        <a class="choice" href="site/images/player.webp" data-theme="Full screen" data-alt="Full-screen playback of Pacific Drive by Sunset Arcade with artwork, a star and transport controls.">
-          <img src="site/images/headphones.svg" width="36" height="36" alt="">
-          <span><strong>Now playing</strong><span>Go full screen, shuffle or repeat. Your queue and listening position come back when you reopen the app.</span></span>
-        </a>
+    <section id="preview" aria-labelledby="preview-title">
+      <div class="wrap tour">
+        <h2 id="preview-title">Inside the app</h2>
+        <div class="choices" aria-label="App screenshots" role="group">
+          <a class="choice" href="site/images/albums.webp" aria-current="true" data-theme="macOS Dark" data-alt="The Library in macOS Dark with a grid of colorful album covers and playback controls.">
+            <img src="site/images/disc.svg" width="26" height="26" alt="">
+            <span><strong>Library</strong><span>Browse by artist or album, star favorites and find your most played songs.</span></span>
+          </a>
+          <a class="choice" href="site/images/downloads.webp" data-theme="Windows 98" data-alt="The Windows 98 Downloads tab with a playlist in progress and five completed groups.">
+            <img src="site/images/folder.svg" width="26" height="26" alt="">
+            <span><strong>Downloads</strong><span>Queue tracks, albums or playlists. Resume downloads after a restart.</span></span>
+          </a>
+          <a class="choice" href="site/images/playlists.webp" data-theme="macOS Light" data-alt="Local playlists with cover art mosaics in the macOS Light theme.">
+            <img src="site/images/tape.svg" width="26" height="26" alt="">
+            <span><strong>Playlists</strong><span>Make a mix, play an M3U file or save your queue as a playlist.</span></span>
+          </a>
+          <a class="choice" href="site/images/player.webp" data-theme="Full screen" data-alt="Full-screen playback of Pacific Drive by Sunset Arcade with artwork, a star and transport controls.">
+            <img src="site/images/headphones.svg" width="26" height="26" alt="">
+            <span><strong>Now playing</strong><span>Shuffle, repeat or go full screen. Reopen the app to pick up where you left off.</span></span>
+          </a>
+        </div>
+        <figure>
+          <a class="screen" href="site/images/albums.webp" aria-label="Enlarge the Library screenshot">
+            <img src="site/images/albums.webp" width="1620" height="1107" alt="The Library in macOS Dark with a grid of colorful album covers and playback controls.">
+          </a>
+          <figcaption>
+            <span class="caption" aria-live="polite">Library · macOS Dark</span>
+            <a class="enlarge" href="site/images/albums.webp"><svg aria-hidden="true"><use href="#zoom"/></svg>Enlarge</a>
+          </figcaption>
+        </figure>
       </div>
-      <figure>
-        <a class="screen" href="site/images/albums.webp" aria-label="Enlarge the Library screenshot">
-          <img src="site/images/albums.webp" width="1620" height="1107" alt="The Library in macOS Dark with a grid of colorful album covers and playback controls.">
-        </a>
-        <figcaption>
-          <span class="caption" aria-live="polite">Library · macOS Dark</span>
-          <a class="enlarge" href="site/images/albums.webp"><svg aria-hidden="true"><use href="#zoom"/></svg>Enlarge</a>
-        </figcaption>
-      </figure>
       <dialog aria-label="Screenshot viewer">
         <div class="viewer">
           <img width="1620" height="1107" alt="">
@@ -96,7 +100,7 @@
           <a href="https://github.com/SucukluMenemen/music-downloader-98/releases/latest">Release notes <svg aria-hidden="true"><use href="#out"/></svg></a>
         </div>
         <p><strong>Standard</strong> uses your existing library. <strong>Portable</strong> keeps music and settings in its own folder.</p>
-        <p class="access">Sign in to GitHub with access to the private repository to download.</p>
+        <p class="access">Downloads require a GitHub account with access to the private repository.</p>
         <ul class="builds">
           <li>
             <div class="os">
