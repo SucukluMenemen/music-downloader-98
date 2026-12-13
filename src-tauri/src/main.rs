@@ -151,6 +151,14 @@ async fn desktop(
     args: Vec<Value>,
 ) -> Reply {
     let result = match method.as_str() {
+        "app_info" => {
+            return Ok(json!({
+                "version": window.app_handle().package_info().version.to_string(),
+                "platform": std::env::consts::OS,
+                "arch": std::env::consts::ARCH,
+                "revision": option_env!("GITHUB_SHA").or(option_env!("MD98_REVISION")),
+            }))
+        }
         #[cfg(feature = "ui-smoke")]
         "test_audio" => return Ok(json!(std::env::var_os("MD98_TEST_AUDIO").is_some())),
         #[cfg(feature = "ui-smoke")]

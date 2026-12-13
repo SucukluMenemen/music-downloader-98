@@ -10,6 +10,17 @@ permissions:
   contents: read
 jobs:
   desktop:
+    # A release prepared from this workflow's verified artifacts may already
+    # have all seven assets when its draft is published. Preserve that set.
+    if: >-
+      github.event_name != 'release' ||
+      !(contains(github.event.release.assets.*.name, 'SHA256SUMS.txt') &&
+        contains(github.event.release.assets.*.name, 'MusicDownloader98-macOS-arm64.zip') &&
+        contains(github.event.release.assets.*.name, 'MusicDownloader98-macOS-arm64-portable.zip') &&
+        contains(github.event.release.assets.*.name, 'MusicDownloader98-windows-x64.zip') &&
+        contains(github.event.release.assets.*.name, 'MusicDownloader98-windows-x64-portable.zip') &&
+        contains(github.event.release.assets.*.name, 'MusicDownloader98-linux-x64.AppImage') &&
+        contains(github.event.release.assets.*.name, 'MusicDownloader98-linux-x64-portable.zip'))
     strategy:
       fail-fast: false
       max-parallel: 2

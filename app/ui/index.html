@@ -56,7 +56,7 @@
     <div class="menu"><u>H</u>elp
       <div class="menu-items">
         <div onclick="api('open_log')">Open log file</div>
-        <div onclick="document.getElementById('about').showModal()">About Music Downloader 98</div>
+        <div id="show-about" onclick="showAbout()">About Music Downloader 98</div>
       </div>
     </div>
   </div>
@@ -286,14 +286,24 @@
 <dialog id="mix-dialog" class="player-ui"></dialog>
 <div id="listen-message" class="player-ui" role="status" hidden></div>
 
-<dialog id="about" class="window">
-  <div class="title-bar"><div class="title-bar-text">About Music Downloader 98</div>
-    <div class="title-bar-controls"><button aria-label="Close" onclick="this.closest('dialog').close()"></button></div></div>
-  <div class="window-body">
-    <p><b>Music Downloader 98</b></p>
-    <p>Paste a Spotify or YouTube Music link. Each song is looked for on Soulseek first, then YouTube (aria2c), then FrostWire.</p>
-    <div class="row right"><button class="default" onclick="this.closest('dialog').close()">OK</button></div>
+<dialog id="about" class="player-ui p-sheet" aria-labelledby="about-title">
+  <div class="p-dialog-head">
+    <div id="about-symbol" aria-hidden="true"></div>
+    <div class="p-truncate"><h2 id="about-title">Music Downloader 98</h2><div id="about-version">Desktop edition</div></div>
+    <button class="p-icon" data-dismiss type="button" aria-label="Close"></button>
   </div>
+  <div class="p-switch" role="group" aria-label="About this app">
+    <button type="button" data-info="overview" aria-pressed="true">Overview</button>
+    <button type="button" data-info="keys" aria-pressed="false">Shortcuts</button>
+    <button type="button" data-info="tools" aria-pressed="false">Components</button>
+  </div>
+  <div id="about-details"></div>
+  <div class="p-form-footer">
+    <button class="p-text" type="button" id="about-project">GitHub project</button>
+    <button class="p-text" type="button" id="about-copy">Copy app info</button>
+    <button class="p-text p-primary" type="button" id="about-done">Done</button>
+  </div>
+  <div id="about-message" role="status"></div>
 </dialog>
 
 <script src="bridge.js"></script>
@@ -301,6 +311,7 @@
 <script src="app.js"></script>
 <script src="play-queue.js"></script>
 <script src="listen-ui.js"></script>
+<script src="about.js"></script>
 <script src="library.js"></script>
 <script src="player.js"></script>
 </body>

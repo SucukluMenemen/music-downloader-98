@@ -48,29 +48,29 @@ body .player-ui :is(.p-truncate > *, .p-card > strong,.p-card > span:last-child,
   display:block; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; min-width:0;
 }
 body .player-ui .p-truncate > :not(:first-child) {color:var(--p-muted); font-size:12px; margin-top:3px}
-body .player-ui:is(#tab-listen,#player,#up-next,#song-menu,#mix-dialog) button {
+body .player-ui:is(#tab-listen,#player,#up-next,#song-menu,#mix-dialog,.p-sheet) button {
   appearance:none; cursor:pointer; padding:0; background:none; color:inherit; border:0;
   min-width:0; min-height:0; font:inherit; box-shadow:none; text-align:left; text-shadow:none;
   border-radius:var(--p-radius); transition:background-color .12s,color .12s;
 }
-body .player-ui:is(#tab-listen,#player,#up-next,#song-menu,#mix-dialog) button:disabled {opacity:.42; cursor:default}
-body .player-ui:is(#tab-listen,#player,#up-next,#song-menu,#mix-dialog) :is(button,input,select):focus-visible {
+body .player-ui:is(#tab-listen,#player,#up-next,#song-menu,#mix-dialog,.p-sheet) button:disabled {opacity:.42; cursor:default}
+body .player-ui:is(#tab-listen,#player,#up-next,#song-menu,#mix-dialog,.p-sheet) :is(button,input,select):focus-visible {
   outline:2px solid var(--p-accent); outline-offset:-2px;
 }
-body .player-ui:is(#tab-listen,#player,#up-next,#song-menu,#mix-dialog) button:is(.p-icon,.p-text) {
+body .player-ui:is(#tab-listen,#player,#up-next,#song-menu,#mix-dialog,.p-sheet) button:is(.p-icon,.p-text) {
   display:inline-flex; align-items:center; justify-content:center; flex:none;
   height:32px; width:32px; gap:7px; color:var(--p-muted);
 }
-body .player-ui:is(#tab-listen,#player,#up-next,#song-menu,#mix-dialog) button.p-text {
+body .player-ui:is(#tab-listen,#player,#up-next,#song-menu,#mix-dialog,.p-sheet) button.p-text {
   width:auto; padding:0 12px; background:var(--p-hover); color:var(--p-fg); font-weight:550; white-space:nowrap;
 }
-body .player-ui:is(#tab-listen,#player,#up-next,#song-menu,#mix-dialog) button:is(.p-icon,.p-text):enabled:hover {
+body .player-ui:is(#tab-listen,#player,#up-next,#song-menu,#mix-dialog,.p-sheet) button:is(.p-icon,.p-text):enabled:hover {
   background:color-mix(in srgb,var(--p-fg) 12%,var(--p-bg)); color:var(--p-fg)
 }
-body .player-ui:is(#tab-listen,#player,#up-next,#mix-dialog) button:is(.p-primary,.p-play) {
+body .player-ui:is(#tab-listen,#player,#up-next,#mix-dialog,.p-sheet) button:is(.p-primary,.p-play) {
   background:var(--p-accent);color:var(--p-accent-on);
 }
-body .player-ui:is(#tab-listen,#player,#up-next,#mix-dialog) button:is(.p-primary,.p-play):enabled:hover {
+body .player-ui:is(#tab-listen,#player,#up-next,#mix-dialog,.p-sheet) button:is(.p-primary,.p-play):enabled:hover {
   background:color-mix(in srgb,var(--p-accent) 85%,var(--p-fg));color:var(--p-accent-on)
 }
 body .player-ui:is(#tab-listen,#player) button.p-icon[aria-pressed=true] {color:var(--p-link); background:var(--p-soft)}
@@ -211,7 +211,7 @@ body[data-theme=win98] #tab-listen {box-shadow:var(--sunken);padding:2px;border:
 #player.p-expanded #player-buttons .p-icon {position:relative}
 
 /* Flyouts and personal playlists */
-:is(#up-next,#song-menu,#mix-dialog).player-ui {
+:is(#up-next,#song-menu,#mix-dialog,.p-sheet).player-ui {
   position:fixed;border-radius:max(5px,var(--p-radius));border:1px solid var(--p-line);
   box-shadow:0 12px 45px #0003,0 1px 4px #0001;z-index:55;overflow:auto;
 }
@@ -292,3 +292,50 @@ body[data-playing=true] #listen-results .p-track[aria-current=true] .p-row-play 
 
 #up-next .p-queue-foot {display:flex;flex:none;gap:6px;justify-content:space-between;padding-top:10px;border-top:1px solid var(--p-line)}
 #up-next .p-queue-foot button.p-text {font-size:12px;padding-inline:9px}
+
+body dialog.player-ui.p-sheet {
+  width:min(498px,90vw);padding:20px;max-height:calc(100vh - 40px);margin:auto;
+  color:var(--p-fg);background:var(--p-bg);line-height:1.45
+}
+dialog.p-sheet::backdrop {background:#080b135f}
+body[data-theme=win98] dialog.player-ui.p-sheet {border-radius:0;box-shadow:var(--raised);border:0}
+.p-sheet .p-dialog-head {margin:-3px -4px 0 0}
+.p-sheet .p-switch {display:flex;align-items:center;background:var(--p-hover);padding:3px;gap:3px;border-radius:var(--p-radius);margin:16px 0}
+body #about.player-ui .p-switch button {
+  text-align:center;flex:1;color:var(--p-muted);border-radius:max(0px,calc(var(--p-radius) - 2px));
+  height:29px;font-size:12px;font-weight:550;min-width:0;cursor:pointer
+}
+body #about.player-ui .p-switch button:hover {color:var(--p-fg)}
+body #about.player-ui .p-switch button[aria-pressed=true] {
+  background:var(--p-bg);color:var(--p-fg);box-shadow:0 1px 3px #0002,0 0 0 1px #0001
+}
+.p-sheet label {display:block;margin:0 0 8px;font-weight:550}
+.p-form-footer {display:flex;align-items:center;gap:9px;justify-content:space-between;font-size:12px;color:var(--p-muted)}
+#about-message:not(:empty) {margin-top:14px;color:var(--p-muted);overflow-wrap:anywhere;font-size:12px}
+body dialog#about.p-sheet {width:min(454px,90vw)}
+#about-symbol {
+  width:50px;height:50px;display:grid;place-items:center;flex:none;
+  background:linear-gradient(145deg,color-mix(in srgb,var(--p-accent) 72%,white),var(--p-accent));
+  color:var(--p-accent-on);border-radius:max(var(--p-radius),10px);box-shadow:inset 0 0 0 1px #fff3
+}
+body[data-theme=win98] #about-symbol {background:#ffdf00;color:#000080;border-radius:0;box-shadow:var(--raised)}
+#about #about-version {font-variant-numeric:tabular-nums;user-select:text;-webkit-user-select:text}
+#about-details {min-height:min(253px,calc(100vh - 246px));overflow:auto;user-select:text;-webkit-user-select:text}
+#about-details p {margin:0 0 12px}
+#about-details .p-muted {font-size:12px;color:var(--p-muted);margin:12px 0 0}
+#about-details dl {margin:0}
+#about-details dl div {display:flex;align-items:center;justify-content:space-between;gap:14px;line-height:1.35;padding:7px 0}
+#about-details dl div + div {border-top:1px solid var(--p-line)}
+#about-details dt {color:var(--p-muted)}
+#about-details dd {margin:0;text-align:right;font-weight:550;overflow-wrap:anywhere}
+#about .p-form-footer {border-top:1px solid var(--p-line);padding-top:14px;margin-top:10px}
+#about #about-done {min-width:74px;margin-left:auto}
+#about #about-project {color:var(--p-link);background:none;padding:0 6px;margin-left:-6px}
+#about #about-message {user-select:text;-webkit-user-select:text}
+#about textarea {width:100%;height:95px}
+@media (max-height:570px) {
+  body dialog.player-ui.p-sheet {padding:14px 18px;max-height:calc(100vh - 20px)}
+  .p-sheet .p-switch {margin:9px 0}
+  #about-details dl div {padding-block:5px}
+  #about-details {min-height:222px}
+}

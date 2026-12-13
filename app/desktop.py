@@ -18,6 +18,7 @@ METHODS = frozenset("""
     open_folder show_file open_log get_settings save_settings slsk_connect
     slsk_disconnect spotify_login spotify_playlists spotify_logout copy_log install_helpers
     music_catalog download_selection song_path song_cover song_mark song_reveal edit_mix save_session
+    project_page
 """.split())
 
 

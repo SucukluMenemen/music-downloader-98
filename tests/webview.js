@@ -52,6 +52,14 @@
       };
       const nav = view => click('#listen-nav [data-view="' + view + '"]');
       const action = name => click('#player [data-do="' + name + '"]');
+      click("#show-about");
+      await until(() => $("about-version").textContent.includes("Version "), "native version in About");
+      check($("about-version").textContent.includes(window.md98Portable ? "Portable" : "Standard"), "about edition");
+      click('#about [data-info="tools"]');
+      check($("about-details").textContent.includes("FFmpeg"), "about components");
+      click('#about [data-info="keys"]');
+      check($("about-details").textContent.includes("Full screen"), "about playback shortcuts");
+      click("#about-done");
       tab("listen");
       await until(() => document.querySelectorAll(".p-track").length === 2, "read two MP3s");
       await until(() => find(".p-track img")?.naturalWidth > 0, "offline thumbnails");

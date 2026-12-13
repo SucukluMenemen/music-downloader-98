@@ -33,6 +33,10 @@ class Api:
         self._e = engine
         self._window = None
 
+    def project_page(self):
+        import webbrowser
+        return webbrowser.open("https://github.com/SucukluMenemen/music-downloader-98")
+
     # --- downloads
     def status(self, log_from=0, known_revision=None):
         return self._e.status(log_from, known_revision)

@@ -31,6 +31,8 @@ Local listening, browsing and ordinary preference changes do not request credent
 
 ## Release workflow
 
+**Help → About Music Downloader 98** shows the version, build revision when available, platform, edition, theme, shortcuts and helper availability. **Copy app info** leaves out account details, paths and library activity.
+
 The [desktop workflow](../.github/workflows/desktop.yml) runs checks on pushes and pull requests. A manual **Run workflow** builds all packages for inspection without modifying any release. When a GitHub release or prerelease is published from a revision containing the workflow, native runners build and test these artifacts.
 
 | Target | Standard | Portable |
@@ -39,7 +41,7 @@ The [desktop workflow](../.github/workflows/desktop.yml) runs checks on pushes a
 | Windows x64 | Folder ZIP | Folder ZIP |
 | Linux x64, Ubuntu 24.04 baseline | AppImage | AppImage folder ZIP |
 
-After all three jobs pass, the workflow checks archive integrity, checks for portable markers and generates SHA256SUMS.txt. Only the release upload job gets write access. It attaches the six packages and checksums to that published release. Existing assets aren't overwritten. Use a fresh release tag. The workflow does not create tags or publish drafts. Repositories with immutable releases must attach the manual build artifacts to the draft before publishing. See [GitHub's release guidance](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases).
+After all three jobs pass, the workflow checks archive integrity, checks for portable markers and generates SHA256SUMS.txt. Only the release upload job gets write access. It attaches the six packages and checksums to that published release. For a draft prepared with the complete set of six verified files plus checksums, publication skips the redundant build. Existing assets aren't overwritten. Use a fresh release tag. The workflow does not create tags or publish drafts. Repositories with immutable releases must attach the manual build artifacts to the draft before publishing. See [GitHub's release guidance](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases).
 
 Run the manual build on the intended revision before publishing. Review license notices, corresponding-source availability and signing for the actual packaged binaries before distributing them.
 

@@ -15,15 +15,17 @@ mkdir -p "$contents/MacOS" "$contents/Resources"
 cp src-tauri/target/release/music-downloader-98 "$contents/MacOS/MusicDownloader98"
 ditto dist/md98 "$contents/Resources/engine"
 .venv/bin/python packaging/mac_tools.py "$contents/Resources/engine/tools"
-cat > "$contents/Info.plist" <<'PLIST'
+# The Finder version must be numeric. About retains the full SemVer suffix.
+version=$(.venv/bin/python -c 'import tomllib; print(tomllib.load(open("src-tauri/Cargo.toml","rb"))["package"]["version"].split("-")[0])')
+cat > "$contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
 <key>CFBundleExecutable</key><string>MusicDownloader98</string>
 <key>CFBundleName</key><string>Music Downloader 98</string>
 <key>CFBundleIdentifier</key><string>com.sucuklumenemen.musicdownloader98</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleVersion</key><string>1</string>
-<key>CFBundleShortVersionString</key><string>0.1.0</string>
+<key>CFBundleVersion</key><string>$version</string>
+<key>CFBundleShortVersionString</key><string>$version</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>NSRemovableVolumesUsageDescription</key><string>Sync selected music and playlists to a Rockbox device.</string>
 </dict></plist>
