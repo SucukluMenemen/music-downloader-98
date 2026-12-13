@@ -1,0 +1,6 @@
+# Use the existing HTML entry point. The project guides and previous screenshots
+# belong in the repository, outside the public Pages build.
+exclude:
+  - "*.md"
+  - "*.png"
+  - "player-options.html"
