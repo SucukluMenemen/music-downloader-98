@@ -1,66 +1,41 @@
-# Music Downloader 98
+[![Music Downloader 98 for macOS, Windows and Linux](docs/site/images/cover.webp)](https://github.com/SucukluMenemen/music-downloader-98/releases/latest)
 
-Download tracks, albums and playlists from supported links, then browse and play your local collection. Choose a classic Windows 98 look or a macOS theme.
+Paste a track, album or playlist link from Spotify, YouTube or Deezer. **Music Downloader 98** finds matching songs, adds tags and artwork, and saves them to your music folder.
 
-## Tauri desktop
+## Download
 
-Get the [latest release](../../releases/latest) for Apple Silicon Macs, Windows x64 or Linux x64. Choose standard to use the current profile, or portable for a separate, movable folder. Unzip the entire package before starting it. The standard Linux download is an AppImage.
+| Platform | Standard | Portable |
+| --- | --- | --- |
+| **macOS 15+** · Apple Silicon | [ZIP][mac] | [Portable ZIP][mac-p] |
+| **Windows x64** · WebView2 | [ZIP][win] | [Portable ZIP][win-p] |
+| **Linux x64** · Ubuntu 24.04 build | [AppImage][linux] | [Portable ZIP][linux-p] |
 
-**Library** plays local music with artwork, artist and album browsing, personal playlists, stars, play counts, shuffle, repeat and a full-screen player. The Downloads tab keeps jobs across restarts and recovers matching files from saved History and local playlists. See the [player and queue guide](docs/player.md).
+**Standard** uses your existing music folder, settings and history. **Portable** starts fresh in its own `Data` folder. Extract the entire ZIP before opening the app.
 
-The desktop port shares the original interface and Python audio engine. Rust hosts the window, native folder picker, confirmation dialogs and private engine process. No HTTP service runs for desktop commands. Spotify browser login still uses its temporary loopback callback. Select **Settings → Appearance** for macOS Light or Dark, or choose any of the five original themes. See the [theme guide](app/ui/THEMES.md).
+[Release notes and installation](https://github.com/SucukluMenemen/music-downloader-98/releases/latest) · [SHA-256 checksums](https://github.com/SucukluMenemen/music-downloader-98/releases/latest/download/SHA256SUMS.txt) · [Windows v1.1](https://github.com/SucukluMenemen/music-downloader-98/releases/tag/v1.1)
 
-[Build, test and platform notes](docs/desktop.md) cover standard and portable packages for Apple Silicon, Windows x64 and Linux x64. Start with the [five-minute test drive](docs/testing.md).
+## Listen offline
 
-## Original Windows download
-Get **MusicDownloader98-win64.zip** from [v1.1](../../releases/tag/v1.1), unzip it anywhere and double-click
-`MusicDownloader98.exe`. No Python needed. aria2c is included; if ffmpeg or Deno are missing, the app offers a
-button in Settings that installs them with winget.
+Browse by artist or album, star favorites and build playlists. Shuffle or go full screen. Reopen the app to pick up where you left off, with your downloads and queue intact.
 
-![Downloads](docs/downloads_win98.png)
+<p>
+  <img src="docs/site/images/albums.webp" width="49%" alt="Library with album covers in the macOS Dark theme">
+  <img src="docs/site/images/player.webp" width="49%" alt="Full-screen player with Pacific Drive by Sunset Arcade">
+</p>
 
-| Your Spotify playlists | iPod (Rockbox) & smart playlists |
-|---|---|
-| ![Playlists](docs/playlists_win98.png) | ![iPod & Library](docs/library_win98.png) |
-| **Discover** (Wood theme) | **Settings** |
-| ![Discover](docs/discover_wood.png) | ![Settings](docs/settings_win98.png) |
-| **History** (Dark theme) | **80s Hi-Fi theme** |
-| ![History](docs/history_dark.png) | ![80s Hi-Fi](docs/downloads_hifi.png) |
-| **2007 Portable theme** | |
-| ![2007 Portable](docs/downloads_portable.png) | |
+[Player guide][player] · [Seven themes][themes] · [Build and test][build]
 
-*Screenshots use demo data.*
+The [v2 desktop app][source] uses Tauri and Rust with a bundled Python download engine. Its source is on `tauri-desktop`. The original Windows app remains on `main`.
 
-**Start it:** double-click **Music Downloader 98** on the desktop (or run `pythonw app\main.py`).
+*Only download music you have permission to save.*
 
-## How a song is found
-1. **Soulseek** — searches the network with your account, prefers FLAC, else MP3 ≥ 256 kbps, checks the song length matches, tries up to 4 users.
-2. **YouTube** — finds the best match (prefers official "Topic" uploads with the right length), downloads with **aria2c**, converts to 320 kbps MP3 with ffmpeg.
-3. **FrostWire** — runs FrostWire's `telluride.exe` on the same video if step 2 fails.
-
-Files go into one sorted library: `Music\Downloader\<Artist>\<Album or Singles>\[NN - ]Title.ext` (tagged).
-Each album/playlist also gets a playlist file, `Music\Downloader\Playlists\<name>.m3u8`, copied to MusicBee's
-playlist folder (`Music\MusicBee\Playlists`) so it shows up in MusicBee for iPod sync. Songs already anywhere in
-the library are skipped but still listed in the playlist.
-
-## More
-- **Queue:** paste several links at once (separated by spaces) or add more while one runs; they download one after another.
-- **Checker:** when a link finishes, every file is checked (exists, readable, right length); failures get one automatic retry, then a report line shows what's missing.
-- **Album art:** each new song gets its cover embedded (600x600 JPEG, iPod friendly).
-- **History tab:** every finished link, with *Sync / retry missing* (fetches only new or missing songs), *Playlist* and *Forget*.
-  Tools → *Sync all saved playlists* does all of them; the setting *When the app opens, sync all saved playlists* does it on start.
-- **Tools → Upgrade MP3s to FLAC (Soulseek):** looks for a FLAC of every MP3 in the library, replaces the MP3 and updates the playlists.
-- History and the library list are in `history.json` / `library.json` next to the settings file.
-
-## Settings tab
-- **Soulseek account:** type your username and password there. Close Nicotine+ / SoulseekQt while the app is connected (Soulseek allows one login per account).
-- **Spotify (optional):** public links work without anything. For private playlists or playlists over 100 songs: create an app at developer.spotify.com, add redirect URI `http://127.0.0.1:8765/callback`, paste the Client ID, Save, click *Log in to Spotify*.
-- Passwords and Spotify tokens are encrypted with Windows (DPAPI), only your Windows user can read them.
-
-## Files
-- `app/main.py` — window; `app/musicdl/` — resolver (links), soulseek, youtube, engine (queue); `app/ui/` — Win98 skin.
-- Settings and log: because Python is from the Microsoft Store, they live in
-  `%LOCALAPPDATA%\Packages\PythonSoftwareFoundation.Python.3.11_qbz5n2kfra8p0\LocalCache\Roaming\MusicDownloader98\` (Help → Open log file).
-
-## Installed for this
-`pip install yt-dlp[default] aioslsk pywebview mutagen httpx`, plus `winget install Gyan.FFmpeg DenoLand.Deno` (Deno is needed by yt-dlp for YouTube).
+[mac]: https://github.com/SucukluMenemen/music-downloader-98/releases/latest/download/MusicDownloader98-macOS-arm64.zip
+[mac-p]: https://github.com/SucukluMenemen/music-downloader-98/releases/latest/download/MusicDownloader98-macOS-arm64-portable.zip
+[win]: https://github.com/SucukluMenemen/music-downloader-98/releases/latest/download/MusicDownloader98-windows-x64.zip
+[win-p]: https://github.com/SucukluMenemen/music-downloader-98/releases/latest/download/MusicDownloader98-windows-x64-portable.zip
+[linux]: https://github.com/SucukluMenemen/music-downloader-98/releases/latest/download/MusicDownloader98-linux-x64.AppImage
+[linux-p]: https://github.com/SucukluMenemen/music-downloader-98/releases/latest/download/MusicDownloader98-linux-x64-portable.zip
+[player]: https://github.com/SucukluMenemen/music-downloader-98/blob/tauri-desktop/docs/player.md
+[themes]: https://github.com/SucukluMenemen/music-downloader-98/blob/tauri-desktop/app/ui/THEMES.md
+[build]: https://github.com/SucukluMenemen/music-downloader-98/blob/tauri-desktop/docs/desktop.md
+[source]: https://github.com/SucukluMenemen/music-downloader-98/tree/tauri-desktop
