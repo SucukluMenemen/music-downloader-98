@@ -21,11 +21,14 @@ for variant in standard portable; do
     cp src-tauri/target/release/music-downloader-98 "$app/Contents/MacOS/MusicDownloader98"
     codesign --force --sign - "$app"
     mkdir "$root/profile"
+    library="$root/profile/Music/Downloader"
+    if [[ "$variant" = portable ]]; then library="$folder/Data/Music"; fi
+    .venv/bin/python tests/seed_player.py "$library"
     .venv/bin/python - "$app/Contents/MacOS/MusicDownloader98" "$root/profile" <<'PY'
 import os
 import subprocess
 import sys
-process = subprocess.run([sys.argv[1]], env=dict(os.environ, HOME=sys.argv[2], PATH="/usr/bin:/bin"),
+process = subprocess.run([sys.argv[1]], env=dict(os.environ, HOME=sys.argv[2], PATH="/usr/bin:/bin", MD98_TEST_AUDIO="1"),
                          text=True, capture_output=True, timeout=100)
 print(process.stderr)
 if process.returncode or 'Webview smoke: "ok"' not in process.stderr:

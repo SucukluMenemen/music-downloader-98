@@ -5,6 +5,7 @@
 <title>Music Downloader 98</title>
 <link rel="stylesheet" href="win98.css">
 <link rel="stylesheet" href="themes.css">
+<link rel="stylesheet" href="player.css">
 </head>
 <body data-theme="win98">
 <div class="window" id="main">
@@ -29,8 +30,9 @@
     <div class="menu"><u>V</u>iew
       <div class="menu-items">
         <div onclick="tab('downloads')">Downloads</div>
+        <div data-listening onclick="tab('listen')">Library</div>
         <div onclick="tab('settings')">Settings</div>
-        <div onclick="tab('playlists')">Playlists</div>
+        <div onclick="tab('playlists')">Online playlists</div>
         <div onclick="tab('history')">History</div>
         <div onclick="tab('log')">Log</div>
         <hr>
@@ -69,10 +71,11 @@
 
   <menu role="tablist">
     <li role="tab" data-tab="downloads" aria-selected="true"><a>Downloads</a></li>
+    <li role="tab" data-tab="listen" data-listening aria-selected="false"><a>Library</a></li>
     <li role="tab" data-tab="settings"><a>Settings</a></li>
-    <li role="tab" data-tab="playlists"><a>Playlists</a></li>
+    <li role="tab" data-tab="playlists"><a>Online playlists</a></li>
     <li role="tab" data-tab="history"><a>History</a></li>
-    <li role="tab" data-tab="library"><a>iPod &amp; Library</a></li>
+    <li role="tab" data-tab="library"><a>iPod &amp; Tools</a></li>
     <li role="tab" data-tab="discover"><a>Discover</a></li>
     <li role="tab" data-tab="log"><a>Log</a></li>
   </menu>
@@ -80,7 +83,20 @@
   <div class="window-body tab-body">
     <!-- DOWNLOADS -->
     <section id="tab-downloads" class="tab-pane">
+      <div id="downloads-warning" role="alert" hidden></div>
       <div id="jobs" class="sunken scroll"></div>
+    </section>
+
+    <section id="tab-listen" class="tab-pane player-ui" aria-label="Local music library" hidden>
+      <nav id="listen-nav" aria-label="Browse your library"></nav>
+      <div id="listen-main">
+        <div id="listen-heading">
+          <div id="listen-title"></div>
+          <label id="listen-search-box"><input type="search" id="listen-search" placeholder="Search songs, artists, albums" aria-label="Search library" autocomplete="off" spellcheck="false"></label>
+        </div>
+        <div id="listen-actions"></div>
+        <div id="listen-results" tabindex="0" aria-label="Library results"></div>
+      </div>
     </section>
 
     <!-- SETTINGS -->
@@ -242,6 +258,20 @@
     </section>
   </div>
 
+  <div id="player" class="player-ui" aria-label="Music player" role="region" hidden>
+    <div id="player-art-bg"></div>
+    <div id="player-top"></div>
+    <div id="player-current"></div>
+    <div id="player-center">
+      <div id="player-buttons"></div>
+      <div id="player-timeline">
+        <time id="elapsed">0:00</time>
+        <input id="seek" type="range" min="0" value="0" max="1" step="0.1" aria-label="Seek">
+        <time id="duration">0:00</time>
+      </div>
+    </div>
+    <div id="player-options"></div>
+  </div>
   <div class="status-bar">
     <p class="status-bar-field" id="sb-main">Ready</p>
     <p class="status-bar-field speed-field"><span>Speed:</span><span class="progress speed-bar"><span id="sb-speed-bar"></span></span><span id="sb-speed-text">Idle</span></p>
@@ -249,6 +279,11 @@
     <p class="status-bar-field grip-field"><span class="grip" id="grip"></span></p>
   </div>
 </div>
+
+<aside id="up-next" class="player-ui" aria-label="Playback queue" hidden></aside>
+<div id="song-menu" class="player-ui" hidden></div>
+<dialog id="mix-dialog" class="player-ui"></dialog>
+<div id="listen-message" class="player-ui" role="status" hidden></div>
 
 <dialog id="about" class="window">
   <div class="title-bar"><div class="title-bar-text">About Music Downloader 98</div>
@@ -263,5 +298,9 @@
 <script src="bridge.js"></script>
 <script src="themes.js"></script>
 <script src="app.js"></script>
+<script src="play-queue.js"></script>
+<script src="listen-ui.js"></script>
+<script src="library.js"></script>
+<script src="player.js"></script>
 </body>
 </html>

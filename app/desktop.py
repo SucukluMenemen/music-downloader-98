@@ -17,6 +17,7 @@ METHODS = frozenset("""
     smart_preview smart_playlists start_upgrade open_file remove retry clear_finished
     open_folder show_file open_log get_settings save_settings slsk_connect
     slsk_disconnect spotify_login spotify_playlists spotify_logout copy_log install_helpers
+    music_catalog download_selection song_path song_cover song_mark song_reveal edit_mix save_session
 """.split())
 
 
@@ -34,6 +35,30 @@ def open_path(path, reveal=False):
 
 
 class DesktopApi(Api):
+    def music_catalog(self):
+        return self._e.listening.catalog()
+
+    def download_selection(self, job_id=None, item_id=None):
+        return self._e.listening.download_selection(job_id, item_id)
+
+    def song_path(self, key):
+        return str(self._e.listening.path(key))
+
+    def song_cover(self, key, large=False):
+        return self._e.listening.cover(key, large)
+
+    def song_mark(self, key, action):
+        return self._e.listening.mark(key, action)
+
+    def song_reveal(self, key):
+        open_path(self._e.listening.path(key), reveal=True)
+
+    def edit_mix(self, action, mix_id, value=None):
+        return self._e.listening.edit_mix(action, mix_id, value)
+
+    def save_session(self, session):
+        return self._e.listening.save_session(session)
+
     def add(self, links):
         # Tauri parses and validates the whole paste before sending one batch.
         if not isinstance(links, list) or not all(isinstance(url, str) for url in links):

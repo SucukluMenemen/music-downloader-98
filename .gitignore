@@ -6,6 +6,8 @@ __pycache__/
 *.log
 settings.json
 history.json
+downloads.json
+listening.json
 library.json
 plays.json
 discover.json

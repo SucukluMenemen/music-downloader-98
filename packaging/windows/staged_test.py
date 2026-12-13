@@ -64,6 +64,10 @@ def run(stage):
             if engine.returncode:
                 errors.seek(0)
                 raise RuntimeError(errors.read())
+        music = stage / 'Data/Music' if (stage / 'portable.mode').exists() else Path(profile) / 'Music/Downloader'
+        subprocess.run([sys.executable, str(Path(__file__).resolve().parents[2] / 'tests/seed_player.py'),
+                        str(music)], check=True)
+        env['MD98_TEST_AUDIO'] = '1'
         binary = stage / 'MusicDownloader98.exe'
         process = subprocess.Popen([str(binary)], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         try:

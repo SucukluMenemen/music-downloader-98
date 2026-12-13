@@ -17,7 +17,7 @@ For a local Mac app run `./build-mac.sh`. Open **dist/Music Downloader 98.app**.
 
 This is an ad hoc signed local release build for the current Mac architecture. The build saves available upstream notices and the Homebrew version inventory under Contents/Resources/engine/ThirdParty. Before publishing, review redistribution requirements for the exact builds, prepare corresponding source and notices where required, sign, notarize and test on a clean machine.
 
-On Linux use the same source commands after installing WebKitGTK 4.1 development files and media tools. Desktop integration uses a system keyring, xdg-open, wl-copy or xclip, and findmnt plus udisksctl for device unmounting. On Windows use WebView2, MSVC and the following PowerShell commands.
+On Linux use the same source commands after installing WebKitGTK 4.1 development files, ALSA development headers (libasound2-dev) and media tools. Desktop integration uses a system keyring, xdg-open, wl-copy or xclip, and findmnt plus udisksctl for device unmounting. On Windows use WebView2, MSVC and the following PowerShell commands.
 
 ```powershell
 py -3.13 -m venv .venv
@@ -51,9 +51,11 @@ See the [test drive](testing.md) for a quick check and a removable-drive test.
 
 ## Feature coverage
 
+The [local player](player.md) uses Rust, Rodio and the default system audio output. The Python helper indexes local tracks, reads embedded art, and persists the listening profile and Downloads queue. Playback uses a track ID resolved against that index. The music folder is never exposed as a web server.
+
 The original queue, resolver, download providers, file checks, tagging, history, Spotify playlists, discovery, upgrades, library tools and Rockbox sync use the same engine through `app/desktop.py`. The bridge accepts a fixed list of operations. The helper is private to the Rust host. Closing the window closes its input pipe and starts shutdown.
 
-FrostWire fallback needs a compatible telluride executable. MusicBee playlist export needs an existing destination directory. Neither program is included. Linux helper installation uses the distribution package manager manually. The macOS themes use native window controls with HTML content. A full SwiftUI interface and a Rust audio engine are outside this build.
+FrostWire fallback needs a compatible telluride executable. MusicBee playlist export needs an existing destination directory. Neither program is included. Linux helper installation uses the distribution package manager manually. The macOS themes use native window controls with HTML content. A full SwiftUI interface and a Rust rewrite of the downloader are outside this build.
 
 ## Verification
 

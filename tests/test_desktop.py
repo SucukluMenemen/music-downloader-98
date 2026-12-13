@@ -6,6 +6,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import time
+from contextlib import contextmanager
 from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -42,6 +44,49 @@ class DesktopTests(unittest.TestCase):
                     process.stdin.close()
                     process.wait(timeout=12)
                 self.assertEqual(process.returncode, 0)
+
+    def test_restart_preserves_interrupted_queue_for_explicit_resume(self):
+        with tempfile.TemporaryDirectory() as home:
+            environment = dict(os.environ, HOME=home, APPDATA=home, USERPROFILE=home,
+                               XDG_CONFIG_HOME=home, PYTHONUTF8='1', MD98_PORTABLE_DIR=str(Path(home).resolve() / 'Data'))
+            command = [sys.executable, '-u', str(ROOT / 'app/desktop.py')]
+            if os.environ.get('MD98_TEST_ENGINE'):
+                command = [os.environ['MD98_TEST_ENGINE']]
+
+            @contextmanager
+            def started():
+                with subprocess.Popen(command, env=environment, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                      encoding='utf-8') as process:
+                    def ask(method, *args):
+                        print(json.dumps(dict(id=9, method=method, args=args)), file=process.stdin, flush=True)
+                        reply = json.loads(process.stdout.readline())
+                        self.assertNotIn("error", reply)
+                        return reply["result"]
+                    try:
+                        yield ask
+                    finally:
+                        process.stdin.close()
+                        self.assertEqual(process.wait(timeout=12), 0)
+
+            url = "https://music.youtube.com/search?q=md98-offline-fixture"
+            with started() as ask:
+                ask("pause", None, True)
+                ask("add", [url])
+                deadline = time.monotonic() + 20
+                while not ask("status")["jobs"][0]["items"] and time.monotonic() < deadline:
+                    time.sleep(.1)
+                self.assertTrue(ask("status")["jobs"][0]["items"])
+            with started() as ask:
+                state = ask("status")
+                job, = state["jobs"]
+                self.assertEqual(job["url"], url)
+                self.assertEqual(job["counts"], {"Interrupted": 1})
+                self.assertIsNone(ask("status", 0, state["revision"])["jobs"])
+                ask("clear_finished")
+                self.assertEqual(len(ask("status")["jobs"]), 1)
+                ask("remove", job["id"])
+            with started() as ask:
+                self.assertEqual(ask("status")["jobs"], [])
 
     def test_check_does_not_delete_library_file(self):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(

@@ -34,8 +34,8 @@ class Api:
         self._window = None
 
     # --- downloads
-    def status(self, log_from=0):
-        return self._e.status(log_from)
+    def status(self, log_from=0, known_revision=None):
+        return self._e.status(log_from, known_revision)
 
     def add(self, url):
         added = []
@@ -140,8 +140,8 @@ class Api:
     def remove(self, job_id):
         self._e.remove(int(job_id))
 
-    def retry(self, job_id):
-        self._e.retry(int(job_id))
+    def retry(self, job_id, interrupted_only=False):
+        self._e.retry(int(job_id), bool(interrupted_only))
 
     def clear_finished(self):
         self._e.clear_finished()

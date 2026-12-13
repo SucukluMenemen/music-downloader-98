@@ -24,6 +24,8 @@ export XDG_RUNTIME_DIR="$profile/runtime" PYTHONUTF8=1
 mkdir -p "$XDG_RUNTIME_DIR"
 chmod 700 "$XDG_RUNTIME_DIR"
 "$python" -m unittest discover -s tests -p 'test_*.py' -v
+export MD98_TEST_AUDIO=1
+"$python" tests/seed_player.py "$profile/Music/Downloader"
 # A successful process exit alone is insufficient: require the JS completion signal.
 # timeout kills the process group if startup or the JS bridge stalls.
 timeout --kill-after=10s 120s xvfb-run -a -s '-screen 0 1280x900x24' \

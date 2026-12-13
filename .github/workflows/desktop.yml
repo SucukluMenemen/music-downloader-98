@@ -28,9 +28,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - name: Player queue and interface checks
+        shell: bash
+        run: |
+          for f in app/ui/*.js tests/webview.js; do node --check "$f"; done
+          node --test tests/play-queue.test.js
       - name: Linux webview, display and media dependencies
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf ffmpeg aria2 xvfb xauth dbus-x11 zip unzip curl file binutils libglib2.0-bin
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf ffmpeg aria2 xvfb xauth dbus-x11 zip unzip curl file binutils libglib2.0-bin
       - if: runner.os == 'macOS'
         run: brew install ffmpeg deno aria2
       - if: runner.os == 'Windows'
@@ -70,9 +75,6 @@ jobs:
       - name: macOS offline tests
         if: runner.os == 'macOS'
         run: .venv/bin/python -m unittest discover -s tests -v
-      - name: macOS JavaScript checks
-        if: runner.os == 'macOS'
-        run: node --check app/ui/app.js && node --check app/ui/themes.js && node --check app/ui/bridge.js && node --check tests/webview.js
       - name: macOS Rust tests
         if: runner.os == 'macOS'
         run: cargo test --manifest-path src-tauri/Cargo.toml --locked -j 2

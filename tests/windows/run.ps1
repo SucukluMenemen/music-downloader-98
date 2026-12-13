@@ -19,7 +19,7 @@ Invoke-Checked 'cargo' @('test', '--manifest-path', 'src-tauri/Cargo.toml', '--l
 Invoke-Checked 'cargo' @('build', '--manifest-path', 'src-tauri/Cargo.toml', '--locked', '--features', 'ui-smoke', '-j', $env:CARGO_BUILD_JOBS)
 $profile = Join-Path ([System.IO.Path]::GetTempPath()) ('md98-native-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $profile | Out-Null
-$names = @('HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME', 'PYTHONUTF8')
+$names = @('HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME', 'PYTHONUTF8', 'MD98_TEST_AUDIO')
 $previous = @{}
 foreach ($name in $names) { $previous[$name] = [Environment]::GetEnvironmentVariable($name, 'Process') }
 $process = $null
@@ -27,6 +27,8 @@ try {
     foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name, $profile, 'Process') }
     $env:PYTHONUTF8 = '1'
     Invoke-Checked $python @('-m', 'unittest', 'discover', '-s', 'tests', '-p', 'test_*.py', '-v')
+    $env:MD98_TEST_AUDIO = '1'
+    Invoke-Checked $python @('tests/seed_player.py', (Join-Path $profile 'Music/Downloader'))
     $stderr = Join-Path $profile 'webview.stderr.log'
     $stdout = Join-Path $profile 'webview.stdout.log'
     $binary = Join-Path $env:CARGO_TARGET_DIR 'debug/music-downloader-98.exe'

@@ -4,6 +4,8 @@ Desktop app (Windows 98 look) that takes a Spotify or YouTube Music link — tra
 
 ## Tauri desktop preview
 
+**Library** plays local music with artwork, artist and album browsing, personal playlists, stars, play counts, shuffle, repeat and a full-screen player. Downloads now survives restarts. Earlier playlists are recovered from saved History and local files. See the [player and queue guide](docs/player.md).
+
 The desktop port shares the original interface and Python audio engine. Rust hosts the window, native folder picker, confirmation dialogs and private engine process. No HTTP service runs for desktop commands. Spotify browser login still uses its temporary loopback callback. Select **Settings → Appearance** for macOS Light or Dark, or choose any of the five original themes. See the [theme guide](app/ui/THEMES.md).
 
 [Build, test and platform notes](docs/desktop.md) cover standard and portable packages for Apple Silicon, Windows x64 and Linux x64. Start with the [five-minute test drive](docs/testing.md).

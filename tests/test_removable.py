@@ -35,6 +35,16 @@ job.items = [item]
 worker._remember(item)
 worker.write_playlist(job, final=True)
 worker._save_history(job)
+worker.jobs = [job]
+worker.downloads = e.DownloadJournal(worker)
+worker.downloads.flush(close=True)
+listen = e.ListeningLibrary(worker)
+key = listen.catalog()["tracks"][0]["id"]
+listen.mark(key, "star")
+listen.mark(key, "played")
+mix = listen.edit_mix("create", "", "My portable playlist")[0]
+listen.edit_mix("tracks", mix["id"], [key])
+listen.save_session(dict(queue=[key], order=[0], position=12, index=0, repeat="off", shuffle=False, volume=.5, muted=False))
 libtools.smart_playlists(str(library), e.PLAYS_FILE)
 """
 CHECK = """
@@ -49,6 +59,15 @@ song, = e._load_json(e.LIBRARY_FILE, {})
 assert Path(song).read_bytes() == b"fixture"
 playlist = Path(e._load_json(e.HISTORY_FILE, [])[0]["playlist"])
 assert playlist.is_file()
+worker = e.Engine(connect_soulseek=False)
+job, = worker.jobs
+assert job.restored and job.items[0].file == song
+catalog = worker.listening.catalog()
+track, = catalog["tracks"]
+assert track["starred"] and track["plays"] == 1
+assert catalog["session"]["queue"] == catalog["mixes"][0]["tracks"] == [track["id"]]
+assert worker.listening.download_selection(job_id=job.id)["ids"] == [track["id"]]
+worker.shutdown()
 for p in playlist.parent.glob("*.m3u8"):
     entry = [s for s in p.read_text(encoding="utf-8-sig").splitlines() if not s.startswith("#")][0]
     assert not Path(entry).is_absolute()

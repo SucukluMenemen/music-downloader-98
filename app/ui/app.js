@@ -11,6 +11,7 @@ const SORTERS = {
 };
 let singleList = localStorage.getItem("singleList") === "1";
 function toggleSingle() {
+  shownShape = "";
   singleList = !singleList;
   if (window.md98Portable) api("save_settings", {portable_single: singleList});
   else localStorage.setItem("singleList", singleList ? "1" : "");
@@ -24,6 +25,7 @@ function sortItems(items) {
   });
 }
 function sortBy(key) {
+  shownShape = "";
   if (sortKey === key) sortDir = -sortDir; else { sortKey = key; sortDir = 1; }
   refresh();
 }
@@ -39,8 +41,10 @@ function api(name, ...args) {
 }
 
 function tab(name) {
+  document.body.dataset.tab = name;
   document.querySelectorAll("[role=tab]").forEach((t) => t.setAttribute("aria-selected", t.dataset.tab === name));
   document.querySelectorAll(".tab-pane").forEach((p) => (p.hidden = p.id !== "tab-" + name));
+  window.listening?.tabChanged(name);
   if (name === "settings") loadSettings();
   if (name === "history") loadHistory();
   if (name === "playlists" && !$("my-spotify").dataset.loaded) mySpotify();
@@ -48,7 +52,13 @@ function tab(name) {
   if (name === "library") api("get_settings").then((st) => st && ($("s-ipod_delete_extra").checked = !!st.ipod_delete_extra));
   if (name === "downloads" || name === "log") refresh();
 }
-document.querySelectorAll("[role=tab]").forEach((t) => (t.onclick = () => tab(t.dataset.tab)));
+document.querySelectorAll("[role=tab]").forEach(t => {
+  t.onclick = () => tab(t.dataset.tab);
+  t.tabIndex = 0;
+  t.onkeydown = e => {
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); t.click(); }
+  };
+});
 
 function fmtSize(b) {
   if (!b) return "";
@@ -90,13 +100,18 @@ function renderJobs(jobs) {
     shownShape = "empty";
     return;
   }
+  for (const j of jobs) {
+    if (j.restored && j.items.length && !(j.id in collapsed)) collapsed[j.id] = true;
+  }
   const parts = {};            // element id -> html
   let shape, html;
   if (singleList) {
+    const pending = jobs.filter(j => !j.items.length || j.counts.Interrupted);
+    pending.forEach(j => {parts["h"+j.id] = headHtml(j);});
     const all = sortItems(jobs.flatMap((j) => j.items.map((i) => Object.assign({}, i, { playlist: j.name }))));
     all.forEach((i) => (parts["r" + i.id] = rowHtml(i, true)));
-    shape = "one|" + sortKey + sortDir + "|" + all.map((i) => i.id).join(",");
-    html = () => `<table class="list single"><thead><tr>${HEAD_COLS()}${th("playlist", "Playlist", "c-pl")}${TAIL_COLS()}</tr></thead><tbody>${all.map((i) => parts["r" + i.id]).join("")}</tbody></table>`;
+    shape = "one|" + pending.map(j => j.id).join(",") + "|" + sortKey + sortDir + "|" + all.map((i) => i.id).join(",");
+    html = () => pending.map(j => parts["h"+j.id]).join("") + `<table class="list single"><thead><tr>${HEAD_COLS()}${th("playlist", "Playlist", "c-pl")}${TAIL_COLS()}</tr></thead><tbody>${all.map((i) => parts["r" + i.id]).join("")}</tbody></table>`;
   } else {
     const blocks = jobs.map((j) => {
       parts["h" + j.id] = headHtml(j);
@@ -130,17 +145,21 @@ function headHtml(j) {
   const n = j.items.length;
   const done = (j.counts.Done || 0) + (j.counts.Skipped || 0);
   const failed = j.counts.Failed || 0;
-  const active = n - done - failed - (j.counts.Cancelled || 0);
-  const pct = n ? Math.round(((done + failed) / n) * 100) : 0;
-  const counts = j.error ? "" : j.waiting ? `<span class="hint">waiting in queue (${n} songs)</span>` : j.report ? `<span class="${failed ? "bad" : "good"}">${esc(j.report)}</span>`
+  const active = j.restored ? 0 : n - done - failed - (j.counts.Cancelled || 0) - (j.counts.Missing || 0);
+  const inactive = j.restored && (j.legacy || j.kind === "upgrade");
+  const pct = n ? Math.round((done / Math.max(n, j.originalTotal || 0)) * 100) : 0;
+  const counts = j.error ? "" : j.waiting ? `<span class="hint">waiting in queue (${n} songs)</span>` : j.report ? `<span class="${failed || j.counts.Missing || j.counts.Interrupted || (j.originalTotal || 0) > done ? "bad" : "good"}">${esc(j.report)}</span>`
     : n ? `${done}/${n} done${failed ? `, <span class="bad">${failed} failed</span>` : ""}` : "reading...";
   return `<div class="job-head" id="h${j.id}">
-        <button class="small" onclick="collapsed[${j.id}]=!collapsed[${j.id}];refresh()">${collapsed[j.id] ? "+" : "&minus;"}</button>
+        <button class="small" ${singleList || !n ? "hidden" : ""} aria-label="${collapsed[j.id] ? "Expand" : "Collapse"} download" aria-expanded="${!collapsed[j.id]}" onclick="collapsed[${j.id}]=!collapsed[${j.id}];shownShape='';refresh()">${collapsed[j.id] ? "+" : "&minus;"}</button>
         <span class="name" title="${esc(j.url)}">${esc(j.name)}${j.kind ? ` <span class="hint">(${esc(j.source)} ${esc(j.kind)})</span>` : ""}</span>
         <span class="counts">${counts}</span>
         ${n ? `<div class="progress job-bar"><div style="width:${pct}%"></div></div>` : ""}
+        ${window.listening && done ? `<button class="small" title="Play downloaded tracks in order" onclick="listening.playDownload(${j.id})">▶ Play</button>` : ""}
         ${j.folder ? `<button class="small" onclick="api('open_folder', ${esc(JSON.stringify(j.folder))})">Open folder</button>` : ""}
-        ${(failed || j.counts.Cancelled) && !active ? `<button class="small" onclick="api('retry', ${j.id}).then(refresh)">Retry failed/skipped</button>` : ""}
+        ${!inactive && j.counts.Interrupted ? `<button class="small" onclick="api('retry', ${j.id}, true).then(refresh)">Resume unfinished</button>` : ""}
+        ${j.restored && !j.kind && !j.cancelled ? `<button class="small" onclick="api('add', ${esc(JSON.stringify(j.url))}).then(() => api('remove', ${j.id})).then(refresh)">Retry link</button>` : ""}
+        ${!inactive && !j.counts.Interrupted && (failed || j.counts.Cancelled || j.counts.Missing) && !active ? `<button class="small" onclick="api('retry', ${j.id}).then(refresh)">Retry failed/skipped</button>` : ""}
         ${active && !j.cancelled ? `<button class="small" onclick="api('pause', ${j.id}, ${!j.paused}).then(refresh)">${j.paused ? "Resume" : "Pause"}</button>` : ""}
         ${active && !j.cancelled ? `<button class="small" onclick="api('cancel', ${j.id}).then(refresh)">Stop</button>` : ""}
         <button class="small" title="Stop and remove from the list (downloaded files are kept)" onclick="api('remove', ${j.id}).then(refresh)">Remove</button>
@@ -150,33 +169,44 @@ function headHtml(j) {
 function rowHtml(i, withPlaylist) {
   return `
       <tr id="r${i.id}" title="${esc(i.message || i.file)}" ondblclick="api('show_file', ${esc(JSON.stringify(i.file))})">
-        <td class="c-n">${i.n}</td><td>${esc(i.artist)}</td><td>${esc(i.title)}</td>${withPlaylist ? `<td class="c-pl">${esc(i.playlist)}</td>` : ""}
+        <td class="c-n">${esc(i.n)}</td><td>${esc(i.artist)}</td><td>${esc(i.title)}</td>${withPlaylist ? `<td class="c-pl">${esc(i.playlist)}</td>` : ""}
         <td class="c-src">${esc(i.source)}</td>
         <td class="c-q" title="${esc(i.quality)}">${esc(i.quality)}</td>
         <td class="c-size">${fmtSize(i.size)}</td>
-        <td class="c-st st-${i.status}">${esc(i.status === "Downloading" || i.status === "Searching" ? i.message || i.status : i.status === "Failed" ? "Failed: " + i.message : i.status)}</td>
+        <td class="c-st st-${esc(i.status)}">${esc(i.status === "Downloading" || i.status === "Searching" ? i.message || i.status : i.status === "Failed" ? "Failed: " + i.message : i.status)}</td>
         <td class="c-bar">${i.status === "Downloading" || i.status === "Done" || i.status === "Skipped" ? `<div class="progress"><div style="width:${Math.round(i.progress * 100)}%"></div></div>` : ""}</td>
         <td class="c-spd">${fmtSpeed(i.speed)}</td>
         <td class="c-eta">${fmtEta(i.eta)}</td>
-        <td class="c-act">${["Done", "Skipped", "Cancelled"].includes(i.status) ? "" : `<button class="tiny" title="Skip this song" onclick="event.stopPropagation();api('skip_item', ${i.id}).then(refresh)">Skip</button>`}<button class="tiny" title="Remove this song from the list and the playlist" onclick="event.stopPropagation();api('remove_item', ${i.id}).then(refresh)">&#10005;</button></td>
+        <td class="c-act">${window.listening && i.file && ["Done","Skipped"].includes(i.status) ? `<button class="tiny" title="Play this song" onclick="event.stopPropagation();listening.playDownload(null,${i.id})">&#9654;</button>` : ""}${["Done", "Skipped", "Cancelled", "Interrupted", "Missing"].includes(i.status) ? "" : `<button class="tiny" title="Skip this song" onclick="event.stopPropagation();api('skip_item', ${i.id}).then(refresh)">Skip</button>`}<button class="tiny" title="Remove from Downloads and any active playlist. Keep the file." onclick="event.stopPropagation();api('remove_item', ${i.id}).then(refresh)">&#10005;</button></td>
       </tr>`;
 }
 
 let logSeen = 0, logLines = [];
 let maxSpeed = 1;
 let busyNow = false;
+let savedJobs = [], queueRevision = null, statusRequest = 0, lastResponse = 0, previousDone = 0;
 async function refresh() {
-  const s = await api("status", logSeen);
-  if (!s) return;
-  if (!$("tab-downloads").hidden) renderJobs(s.jobs);
-  else shownShape = "";                       // rebuild when the tab is shown again
+  const request = ++statusRequest;
+  const s = await api("status", logSeen, queueRevision);
+  if (!s || request < lastResponse) return;
+  if (!lastResponse && s.listening) window.listening?.restore();
+  lastResponse = request;
+  if (s.jobs) savedJobs = s.jobs;
+  queueRevision = s.revision;
+  $("downloads-warning").textContent = s.warning || "";
+  $("downloads-warning").hidden = !s.warning;
+  if ($("tab-downloads").hidden) shownShape = "";
+  else if (s.jobs || !shownShape) renderJobs(savedJobs);
   $("sb-slsk").textContent = "Soulseek: " + s.soulseek;
   let total = 0, done = 0, busy = 0;
-  s.jobs.forEach((j) => j.items.forEach((i) => {
+  savedJobs.forEach((j) => j.items.forEach((i) => {
     total++;
     if (i.status === "Done" || i.status === "Skipped") done++;
     if (i.status === "Downloading" || i.status === "Searching") busy++;
   }));
+  if (done !== previousDone) window.listening?.changed();
+  previousDone = done;
+  total += savedJobs.reduce((n, j) => n + Math.max(0, (j.originalTotal || 0) - j.items.length), 0);
   $("sb-main").textContent = total ? `${done} of ${total} songs done, ${busy} in progress` : "Ready";
   busyNow = busy > 0 || (s.speed || 0) > 0;
   maxSpeed = Math.max(maxSpeed * 0.999, s.speed || 0, 1);
@@ -212,7 +242,7 @@ async function loadHistory() {
   $("upgrade-btn").textContent = `Upgrade MP3s to FLAC (${h.upgradable})`;
   $("upgrade-mp3-btn").textContent = `Upgrade to real 320 kbps MP3s (${h.upgradable_mp3})`;
   if (!h.entries.length) {
-    $("history").innerHTML = '<div class="empty">Finished downloads will be listed here. Add playlists in the Playlists tab.</div>';
+    $("history").innerHTML = '<div class="empty">Finished downloads will be listed here. Add playlists in the Online playlists tab.</div>';
     return;
   }
   $("history").innerHTML = `<table class="list"><thead><tr><th>Name</th><th style="width:90px">Type</th>
@@ -625,6 +655,7 @@ function playPreview(btn, url) {
   const a = $("preview");
   if (a.dataset.url === url && !a.paused) { a.pause(); btn.innerHTML = "&#9654;"; return; }
   document.querySelectorAll(".disc button.tiny").forEach((b) => { if (b.textContent === "❚❚") b.innerHTML = "&#9654;"; });
+  window.listening?.pause();
   a.src = url; a.dataset.url = url; a.play(); btn.innerHTML = "&#10074;&#10074;";
 }
 

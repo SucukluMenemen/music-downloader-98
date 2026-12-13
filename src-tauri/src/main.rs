@@ -3,6 +3,7 @@
     windows_subsystem = "windows"
 )]
 
+mod audio;
 mod links;
 mod portable;
 
@@ -151,6 +152,8 @@ async fn desktop(
 ) -> Reply {
     let result = match method.as_str() {
         #[cfg(feature = "ui-smoke")]
+        "test_audio" => return Ok(json!(std::env::var_os("MD98_TEST_AUDIO").is_some())),
+        #[cfg(feature = "ui-smoke")]
         "test_frame" => {
             return window
                 .is_decorated()
@@ -176,6 +179,34 @@ async fn desktop(
                 json!(urls[0])
             };
             return engine.call(method, vec![payload]).await;
+        }
+        "song_path" => return Err("Internal catalog operation.".into()),
+        "audio" => {
+            let action = args
+                .first()
+                .and_then(Value::as_str)
+                .ok_or("Missing player action")?;
+            let options = args.get(1).cloned().unwrap_or(Value::Null);
+            let player = window.state::<audio::Playback>();
+            let path = if action == "load" {
+                let key = options["id"]
+                    .as_str()
+                    .ok_or("Choose a song from Library.")?;
+                let result = engine.call("song_path".into(), vec![json!(key)]).await?;
+                Some(result.as_str().ok_or("Song not available.")?.into())
+            } else {
+                None
+            };
+            return player.run(action.to_owned(), path, options).await;
+        }
+        "fullscreen" => {
+            let current = window.is_fullscreen().map_err(|e| e.to_string())?;
+            if let Some(enabled) = args.first().and_then(Value::as_bool) {
+                if enabled != current {
+                    window.set_fullscreen(enabled).map_err(|e| e.to_string())?;
+                }
+            }
+            return Ok(json!(current));
         }
         "native_frame" => window.set_decorations(args.first() == Some(&Value::Bool(true))),
         "minimize" => window.minimize(),
@@ -232,8 +263,11 @@ fn main() {
                     .set_level(rfd::MessageLevel::Error).show();
                 error
             })?;
+            app.manage(audio::Playback::spawn(app.handle().clone()));
             app.manage(Engine::launch(&app.path().resource_dir()?, portable.as_deref())?);
             let mut window = tauri::WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?;
+            #[cfg(feature = "ui-smoke")]
+            { window = window.incognito(true); }
             if portable.is_some() {
                 window = window.incognito(true)
                     .initialization_script("window.md98Portable = true;")

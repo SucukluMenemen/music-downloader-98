@@ -13,6 +13,8 @@ from . import fastdns, art, youtube, extras, ipod, libtools
 import json
 
 from .config import DATA_DIR, LOG_FILE, PORTABLE_DIR, Settings, playlist_entry
+from .downloads import DownloadJournal
+from .listening import ListeningLibrary
 from .resolver import YT_RE, SPOTIFY_RE, DEEZER_RE, Collection, Spotify, resolve_youtube, resolve_deezer
 from .soulseek import BAD_WORDS, SoulseekBackend, words
 
@@ -122,6 +124,9 @@ class Job:
         self.started = False        # songs handed to the download workers (the queue runs jobs in order)
         self.sync = False           # started from History / playlist sync
         self.paused = None          # None = follow "Pause all"; True / False = this playlist's own choice
+        self.restored = False       # never schedule work solely because an app was reopened
+        self.original_total = 0
+        self.legacy = False         # older history has no complete track list to retry
 
     def to_dict(self):
         counts = {}
@@ -130,7 +135,7 @@ class Job:
         return {"id": self.id, "url": self.url, "name": self.name, "kind": self.kind, "source": self.source,
                 "folder": self.folder, "error": self.error, "cancelled": self.cancelled, "counts": counts, "report": self.report, "paused": self.paused,
                 "waiting": self.ready and not self.started and not self.cancelled,
-                "items": [i.to_dict() for i in self.items]}
+                "restored": self.restored, "legacy": self.legacy, "originalTotal": self.original_total, "items": [i.to_dict() for i in self.items]}
 
 
 class Engine:
@@ -152,6 +157,8 @@ class Engine:
             self._backfill_history()
         self.history = _load_json(HISTORY_FILE, [])
         self.library = _load_json(LIBRARY_FILE, {})       # file path -> what the song is and where it came from
+        self.downloads = DownloadJournal(self)
+        self.listening = ListeningLibrary(self)
         # Soulseek songs spend most of their time in other users' queues; YouTube ones take seconds.
         # Separate slots, so songs falling back to YouTube don't wait behind Soulseek queues.
         self.pool = ThreadPoolExecutor(max_workers=max(1, min(MAX_PARALLEL, self.settings["parallel_downloads"])), thread_name_prefix="dl")
@@ -181,15 +188,23 @@ class Engine:
             self.log_total += 1
         log_.info(msg)
 
-    def status(self, log_from=0):
+    def status(self, log_from=0, known_revision=None):
+        # Idle windows only need the small status fields, not thousands of restored rows.
+        revision = self.downloads.revision
+        steady = all(j.restored or j.error or (j.started and all(i.status in self.TERMINAL for i in j.items))
+                     for j in self.jobs)
+        unchanged = steady and known_revision == revision
         jobs = []
-        for j in self.jobs[::-1]:
+        for j in ([] if unchanged else self.jobs[::-1]):
             d = j.to_dict()
             d["paused"] = bool(self.job_paused(j))       # what's in effect, incl. Pause all
             jobs.append(d)
         speed = sum(i["speed"] or 0 for j in jobs for i in j["items"])
         new = min(len(self.logs), self.log_total - int(log_from or 0))
-        return {"soulseek": self.slsk.status, "jobs": jobs, "log": self.logs[-new:] if new > 0 else [],
+        return {"soulseek": self.slsk.status, "jobs": None if unchanged else jobs,
+                "revision": revision if steady else None, "warning": self.downloads.warning,
+                "listening": bool(self.listening.state["session"].get("queue")),
+                "log": self.logs[-new:] if new > 0 else [],
                 "log_total": self.log_total, "speed": speed, "paused": self.paused}
 
     # ------------------------------------------------------------------ jobs
@@ -203,6 +218,7 @@ class Engine:
                 return j.id
         job = Job(url)
         self.jobs.append(job)
+        self.downloads.changed(immediate=True)
         threading.Thread(target=self._resolve, args=(job,), daemon=True).start()
         return job.id
 
@@ -214,6 +230,8 @@ class Engine:
                 if job.cancelled or not fastdns.is_network_error(ex) or attempt == 3:
                     job.name, job.error = "Couldn't read link", str(ex)
                     self.log(f"Error reading {job.url}: {ex}")
+                    self.downloads.changed()
+                    self._schedule()
                     return
                 # connection dropped: wait for it to come back (up to 10 min), then read again
                 job.name = "Waiting for internet connection..."
@@ -266,6 +284,7 @@ class Engine:
                  + (f", {have} already in your library, {len(job.items) - have} to download." if have else "."))
         self._save_history(job, final=False)
         job.ready = True
+        self.downloads.changed()
         self._schedule()
 
     def _schedule(self):
@@ -301,10 +320,12 @@ class Engine:
                 if j.id == job_id:
                     j.paused = on
         self.log(("Paused" if on else "Resumed") + (" all downloads." if job_id is None else "."))
+        self.downloads.changed()
 
     def _finish_owned(self, job):
         self.write_playlist(job)
         self._maybe_check(job)
+        self.downloads.changed()
 
     def cancel(self, job_id):
         for j in self.jobs:
@@ -313,6 +334,7 @@ class Engine:
                 for it in j.items:
                     if it.status == "Queued":
                         it.status, it.message = "Cancelled", ""
+        self.downloads.changed()
         self._schedule()
 
     def _find_item(self, item_id):
@@ -329,6 +351,7 @@ class Engine:
             it.cancelled = True
             if it.status in ("Queued", "Failed"):
                 it.status, it.message = "Cancelled", "Skipped by you"
+            self.downloads.changed()
 
     def remove_item(self, item_id):
         """Stop this song and drop it from the list and from the playlist file (a downloaded file is kept)."""
@@ -337,29 +360,45 @@ class Engine:
             return
         it.cancelled = True
         j.items = [x for x in j.items if x is not it]
-        self.write_playlist(j, final=j.check_rounds > 0)
+        if not j.restored:
+            self.write_playlist(j, final=j.check_rounds > 0)
+        self.downloads.changed(immediate=True)
 
     def remove(self, job_id):
         """Stop a job (including one still reading its link) and drop it from the list."""
         self.cancel(job_id)
         self.jobs = [j for j in self.jobs if j.id != job_id]
+        self.downloads.changed(immediate=True)
         self._schedule()
 
-    def retry(self, job_id):
+    def retry(self, job_id, interrupted_only=False):
         for j in self.jobs:
             if j.id == job_id:
+                if j.legacy or (j.restored and j.kind == "upgrade"):
+                    raise ValueError("Use History to start a new sync or upgrade.")
+                retryable = ("Interrupted",) if interrupted_only else ("Failed", "Cancelled", "Missing")
+                if not any(it.status in retryable for it in j.items):
+                    return
+                if j.restored and os.path.normcase(j.folder) != os.path.normcase(self.settings["output_dir"]):
+                    raise ValueError("Restore the original download folder or sync again from History.")
+                j.restored = False
                 j.cancelled = False
+                j.report = ""
+                j.check_rounds = 1
                 for it in j.items:
-                    j.report = ""
-                    if it.status in ("Failed", "Cancelled"):
+                    if it.status in retryable:
                         it.cancelled = False
                         it.status, it.progress, it.message = "Queued", 0, ""
                         self.pool.submit(self._process, it)
+                self.downloads.changed()
 
     def clear_finished(self):
         def busy(j):
-            return not j.items and not j.error or any(i.status not in ("Done", "Failed", "Cancelled", "Skipped") for i in j.items)
+            return (not j.ready and not j.error and not j.cancelled or
+                    (j.restored and not j.kind and not j.error and not j.cancelled) or
+                    any(i.status not in self.TERMINAL or i.status == "Interrupted" for i in j.items))
         self.jobs = [j for j in self.jobs if busy(j)]
+        self.downloads.changed(immediate=True)
 
     # ------------------------------------------------------------------ one track
     def job_paused(self, job):
@@ -394,10 +433,11 @@ class Engine:
             if not it.job.report:
                 self._save_history(it.job, final=False)
             self._maybe_check(it.job)
+            self.downloads.changed()
             self._schedule()
 
     # ------------------------------------------------------------------ finish check
-    TERMINAL = ("Done", "Skipped", "Failed", "Cancelled")
+    TERMINAL = ("Done", "Skipped", "Failed", "Cancelled", "Interrupted", "Missing")
 
     def _maybe_check(self, job):
         with job.lock:
@@ -527,7 +567,7 @@ class Engine:
     def sync_all(self):
         """Playlist sync: read every saved playlist/album again. Songs already in the library are
         skipped, so only newly added ones download, and each playlist file is rewritten."""
-        busy = {j.url for j in self.jobs if not j.cancelled and not j.error
+        busy = {j.url for j in self.jobs if not j.restored and not j.cancelled and not j.error
                 and (not j.ready or any(i.status not in ("Done", "Skipped", "Failed", "Cancelled") for i in j.items))}
         urls = [h["url"] for h in self.history if h["kind"] in ("playlist", "album") and h["url"] not in busy
                 and not h["url"].startswith("discover:")]
@@ -539,7 +579,8 @@ class Engine:
     def _remember(self, it):
         t = it.track
         rec = {"artist": t.artist, "title": t.title, "album": t.album, "duration": t.duration, "artists": t.artists,
-               "uri": t.uri, "cover": t.cover, "youtube_url": t.youtube_url, "source": it.source, "quality": it.quality}
+               "uri": t.uri, "cover": t.cover, "youtube_url": t.youtube_url, "source": it.source, "quality": it.quality,
+               "added": time.time(), "album_artist": t.album_artist, "track_no": t.track_no, "disc_no": t.disc_no}
         with self._store_lock:
             if it.old_file:
                 self.library.pop(it.old_file, None)
@@ -597,6 +638,7 @@ class Engine:
             job.items.append(it)
         self.jobs.append(job)
         job.ready = True
+        self.downloads.changed()
         self.log(f"Upgrade: looking for {'FLAC' if mode == 'flac' else '320 kbps MP3'} versions of {len(files)} MP3(s).")
         self._schedule()
         return len(files)
@@ -1242,6 +1284,7 @@ class Engine:
         return None
 
     def shutdown(self):
+        self.downloads.flush(close=True)
         for j in self.jobs:
             j.cancelled = True
         self.slsk.disconnect()

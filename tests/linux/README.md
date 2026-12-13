@@ -6,7 +6,7 @@ Run on Ubuntu 24.04 with a normal user account. No VM, device, credentials, or d
 
    ```sh
    sudo apt-get update
-   sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf ffmpeg xvfb xauth dbus-x11
+   sudo apt-get install -y libasound2-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf ffmpeg xvfb xauth dbus-x11
    ```
 
 2. In the repository root, prepare the engine environment:

@@ -9,7 +9,7 @@
       "minWidth": 740, "minHeight": 520, "decorations": false
     }],
     "security": {
-      "capabilities": [{"identifier":"desktop","windows":["main"],"permissions":["core:window:allow-start-dragging"]}],
+      "capabilities": [{"identifier":"desktop","windows":["main"],"permissions":["core:window:allow-start-dragging","core:event:allow-listen","core:event:allow-unlisten"]}],
       "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self'; script-src-attr 'unsafe-inline'; style-src-attr 'unsafe-inline'; object-src 'none'; base-uri 'none'"
     }
   },

@@ -8,6 +8,14 @@
 4. Paste the same link again. Expect an existing-file skip and a single copy on disk. Try a malformed link. The app should show an error and keep your input so you can correct it.
 5. Paste two permitted links separated by a space. Pause and resume while a track is active. Check that the queue finishes. Network requests and conversion can take time to stop. If possible, try a short playlist. Open its M3U8 and check the order. Under History, sync again and check for duplicate files.
 
+## Library and restart check
+
+1. Open Library. Play a downloaded song, star it, then use its **•••** menu to add it to a new playlist. Verify the cover image or fallback record.
+2. While it plays, search and browse another artist. Open **Up next** and check that only explicit playback or queue commands change the order. Try Play next, moving a song, shuffle, repeat and seeking.
+3. Switch to Downloads. Check that the player stays visible. Open full screen from the cover, use Escape to return, then pause and quit.
+4. Reopen. Confirm Downloads shows saved groups, the player remains paused near the previous position, and the star and personal playlist are present. Check Most played after listening for 30 seconds. For a short song, half the song counts.
+5. On a disposable test download, quit while paused. Reopen and verify **Resume unfinished**. Confirm that completed songs remain on disk. See the [player guide](player.md) for what can be recovered from older versions.
+
 ## Portable check
 
 1. Quit the regular app. Extract the portable ZIP to a writable folder and keep the whole extracted folder together. Open the application inside it. Check the Portable title, the explanation in Settings and the fixed Data/Music destination.

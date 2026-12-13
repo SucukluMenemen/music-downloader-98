@@ -11,6 +11,7 @@ tauri = { version = "2", features = [] }
 serde_json = "1"
 tokio = { version = "1", features = ["sync", "time"] }
 rfd = "0.15"
+rodio = { version = "0.23", default-features = false, features = ["playback", "mp3", "mp4", "flac", "vorbis", "wav", "symphonia-alac", "symphonia-aiff"] }
 
 [features]
 ui-smoke = []
