@@ -18,6 +18,8 @@ Paste a track, album or playlist link from Spotify, YouTube or Deezer. **Music D
 
 Browse by artist or album, star favorites and build playlists. Shuffle or go full screen. Reopen the app to pick up where you left off, with your downloads and queue intact.
 
+For an **iPod running Rockbox**, open [iPod & Tools → Sync to iPod](docs/site/images/ipod.webp). Pick playlists and check free space before copying new or changed songs.
+
 <p>
   <img src="docs/site/images/albums.webp" width="49%" alt="Library with album covers in the macOS Dark theme">
   <img src="docs/site/images/player.webp" width="49%" alt="Full-screen player with Pacific Drive by Sunset Arcade">
