@@ -1,4 +1,4 @@
-[![Music Downloader 98 for macOS, Windows and Linux](docs/site/images/cover.webp)](https://github.com/SucukluMenemen/music-downloader-98/releases/latest)
+[![Music Downloader 98 for macOS, Windows and Linux](docs/site/images/cover.webp)](https://sucuklumenemen.github.io/music-downloader-98/)
 
 Paste a track, album or playlist link from Spotify, YouTube or Deezer. **Music Downloader 98** finds matching songs, adds tags and artwork, and saves them to your music folder.
 
@@ -25,7 +25,7 @@ For an **iPod running Rockbox**, open [iPod & Tools → Sync to iPod](docs/site/
   <img src="docs/site/images/player.webp" width="49%" alt="Full-screen player with Pacific Drive by Sunset Arcade">
 </p>
 
-[Player guide][player] · [Seven themes][themes] · [Build and test][build]
+[Website](https://sucuklumenemen.github.io/music-downloader-98/) · [Player guide][player] · [Seven themes][themes] · [Build and test][build]
 
 The [v2 desktop app][source] uses Tauri and Rust with a bundled Python download engine. Its source is on `tauri-desktop`. The original Windows app remains on `main`.
 

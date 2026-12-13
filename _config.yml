@@ -1,0 +1,13 @@
+# GitHub Pages builds from the root. Only the landing page and its assets belong there.
+exclude:
+  - README.md
+  - app
+  - build-*.sh
+  - packaging
+  - requirements.txt
+  - screenshot-settings.jpg
+  - src-tauri
+  - tests
+  - docs/*.md
+  - docs/*_*.png
+  - docs/player-options.html

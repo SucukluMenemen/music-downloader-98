@@ -221,7 +221,6 @@ html:has(dialog[open]) { overflow: hidden }
 .download-head a, .extras a, summary { color: var(--blue); font-size: 15px; font-weight: 700 }
 .downloads p { margin-top: 32px; font-size: clamp(17px, 1.3vw, 19px); letter-spacing: -.01em }
 .downloads strong { font-weight: 750 }
-.downloads .access { font-size: 15px; color: var(--muted); margin-top: 10px }
 .builds {
   list-style: none;
   padding: 0;
@@ -336,7 +335,6 @@ footer span { margin-right: auto; color: #cdd7f9; font-weight: 500 }
   .viewer img { width: min(96vw, 123svh) }
   .download-head a { font-size: 14px }
   .downloads p { font-size: 16px; margin-top: 24px }
-  .downloads .access { font-size: 14px; margin-top: 14px }
   .builds { margin-top: 38px }
   .builds li { grid-template-columns: 1.2fr 1fr; gap: 22px 14px; padding: 30px 20px }
   .os { grid-column: 1/-1 }

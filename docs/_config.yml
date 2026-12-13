@@ -2,5 +2,5 @@
 # belong in the repository, outside the public Pages build.
 exclude:
   - "*.md"
-  - "*.png"
+  - "*_*.png"
   - "player-options.html"

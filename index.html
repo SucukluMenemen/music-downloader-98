@@ -1,0 +1,6 @@
+---
+# Pages publishes main from the repository root. Keep docs/index.html usable on its own.
+layout: null
+---
+{% capture landing %}{% include_relative docs/index.html %}{% endcapture %}
+{{ landing | replace: '"site/', '"docs/site/' }}
