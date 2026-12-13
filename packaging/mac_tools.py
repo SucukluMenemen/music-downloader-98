@@ -21,8 +21,10 @@ def bundle(dest):
     # aria2 opens this OpenSSL provider with dlopen. It is absent from otool -L.
     # Use the exact same Homebrew keg as aria2's crypto library.
     aria = next(p for p in queue if p.name == "aria2c")
-    crypto, = (Path(dep).resolve(strict=True) for dep in linked(aria)
-               if Path(dep).name == "libcrypto.3.dylib")
+    libraries = [Path(dep) for dep in linked(aria) if Path(dep).match("libcrypto.*.dylib")]
+    if len(libraries) != 1:
+        raise RuntimeError(f"Expected one OpenSSL library for aria2c, found {libraries}")
+    crypto = libraries[0].resolve(strict=True)
     provider = (crypto.parent / "ossl-modules/legacy.dylib").resolve(strict=True)
     queue.append(provider)
     origins, versions = {}, {}
