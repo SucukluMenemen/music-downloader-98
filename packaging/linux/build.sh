@@ -35,7 +35,7 @@ Type=Application
 Name=Music Downloader 98
 Exec=music-downloader-98
 Icon=music-downloader-98
-Categories=Audio;Music;
+Categories=AudioVideo;Audio;Music;Player;
 Terminal=false
 DESKTOP
 cp "$appdir/music-downloader-98.desktop" "$appdir/usr/share/applications/"
@@ -80,11 +80,18 @@ if [[ ! -x "$tool" ]]; then
     chmod +x "$tool"
 fi
 echo 'ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0  '"$tool" | sha256sum --check --status
-# Lossless compression keeps the bundled WebKit and media tools intact. Use
-# larger blocks than appimagetool's 16 KiB xz default for these large libraries.
-APPIMAGE_EXTRACT_AND_RUN=1 ARCH=x86_64 "$tool" --comp xz \
-    --mksquashfs-opt=-b --mksquashfs-opt=256K \
-    "$appdir" "$repo/dist/MusicDownloader98-linux-x64.AppImage"
+# The pinned tool ships a Zstandard-only mksquashfs. Larger blocks compress
+# WebKit and the media libraries without dropping any codecs or helpers.
+image="$repo/dist/MusicDownloader98-linux-x64.AppImage"
+if APPIMAGE_EXTRACT_AND_RUN=1 ARCH=x86_64 "$tool" --comp zstd \
+    --mksquashfs-opt=-b --mksquashfs-opt=512K \
+    --mksquashfs-opt=-Xcompression-level --mksquashfs-opt=19 \
+    "$appdir" "$stage/compact.AppImage"; then
+    mv "$stage/compact.AppImage" "$image"
+else
+    echo "Retrying AppImage creation with the bundled compressor defaults" >&2
+    APPIMAGE_EXTRACT_AND_RUN=1 ARCH=x86_64 "$tool" "$appdir" "$image"
+fi
 chmod +x dist/MusicDownloader98-linux-x64.AppImage
 # Verify the actual SquashFS contents as well; no FUSE mount is needed in CI.
 mkdir "$stage/extracted"
