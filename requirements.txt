@@ -8,5 +8,6 @@ dnspython
 psutil
 keyring
 send2trash
+segno
 numpy
 pywin32; sys_platform == "win32"

@@ -51,6 +51,34 @@ function tab(name) {
   if (name === "discover" && !window._disc) api("discover_cached").then(renderDiscover);
   if (name === "library") api("get_settings").then((st) => st && ($("s-ipod_delete_extra").checked = !!st.ipod_delete_extra));
   if (name === "downloads" || name === "log") refresh();
+  if (name === "phone") phoneLoad();
+}
+
+// ---- phone sync
+function ago(sec) {
+  if (sec < 90) return "just now";
+  if (sec < 5400) return Math.round(sec / 60) + " minutes ago";
+  if (sec < 129600) return Math.round(sec / 3600) + " hours ago";
+  return Math.round(sec / 86400) + " days ago";
+}
+function phoneShow(p) {
+  if (!p) return;
+  $("phone-on").checked = p.enabled;
+  $("phone-pair").hidden = !p.running;
+  $("phone-state").textContent = p.error ? "Not running: " + p.error
+    : p.running ? "Sharing on " + (p.hosts[0] || "this PC") + ", port " + p.port + "." : "Off.";
+  $("phone-qr").src = p.qr || "";
+  $("phone-qr").hidden = !p.qr;
+  $("phone-code").value = p.code;
+  $("phone-addr").textContent = "This PC: " + p.name + " (" + (p.hosts.join(", ") || "no network") + ")";
+  $("phone-list").textContent = p.phones.length
+    ? p.phones.map((x) => x.name + ": last synced " + ago(x.ago)).join("\n") : "No phone has synced yet.";
+  $("phone-list").style.whiteSpace = "pre-line";
+}
+function phoneLoad() { return api("phone_info").then(phoneShow); }
+function phoneEnable(on) { return api("phone_enable", on).then(phoneShow); }
+function phoneNewKey() {
+  if (confirm("Unpair every phone? They will need to scan the new code.")) api("phone_new_key").then(phoneShow);
 }
 document.querySelectorAll("[role=tab]").forEach(t => {
   t.onclick = () => tab(t.dataset.tab);

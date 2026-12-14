@@ -193,3 +193,4 @@ select { background: #fff; box-shadow: var(--sunken, inset -1px -1px #fff, inset
 .ip-space .ip-used, .ip-legend i.ip-used { background: var(--navy); }
 .ip-space .ip-new, .ip-legend i.ip-new { background: #2e9e2e; }
 .ip-legend { gap: 18px; } .ip-legend i { display: inline-block; width: 10px; height: 10px; margin-right: 4px; vertical-align: middle; }
+.phone-pair { align-items: flex-start; gap: 16px; } .phone-pair img { image-rendering: pixelated; background: #fff; }

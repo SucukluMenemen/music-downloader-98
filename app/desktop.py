@@ -18,7 +18,7 @@ METHODS = frozenset("""
     open_folder show_file open_log get_settings save_settings slsk_connect
     slsk_disconnect spotify_login spotify_playlists spotify_logout copy_log install_helpers
     music_catalog download_selection song_path song_cover song_mark song_reveal edit_mix save_session
-    project_page
+    project_page phone_info phone_enable phone_new_key
 """.split())
 
 
@@ -36,6 +36,15 @@ def open_path(path, reveal=False):
 
 
 class DesktopApi(Api):
+    def phone_info(self):
+        return self._e.phone.info()
+
+    def phone_enable(self, on):
+        return self._e.phone.set_enabled(bool(on))
+
+    def phone_new_key(self):
+        return self._e.phone.new_key()
+
     def music_catalog(self):
         return self._e.listening.catalog()
 

@@ -159,6 +159,8 @@ class Engine:
         self.library = _load_json(LIBRARY_FILE, {})       # file path -> what the song is and where it came from
         self.downloads = DownloadJournal(self)
         self.listening = ListeningLibrary(self)
+        from .phonesync import PhoneSync
+        self.phone = PhoneSync(self)
         # Soulseek songs spend most of their time in other users' queues; YouTube ones take seconds.
         # Separate slots, so songs falling back to YouTube don't wait behind Soulseek queues.
         self.pool = ThreadPoolExecutor(max_workers=max(1, min(MAX_PARALLEL, self.settings["parallel_downloads"])), thread_name_prefix="dl")
@@ -1285,6 +1287,7 @@ class Engine:
         return None
 
     def shutdown(self):
+        self.phone.stop()
         self.downloads.flush(close=True)
         for j in self.jobs:
             j.cancelled = True
