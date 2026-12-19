@@ -2,7 +2,7 @@
 use std::collections::HashSet;
 use tauri::Url;
 
-const INVALID: &str = "Paste a Spotify, YouTube or Deezer track, album or playlist link.";
+const INVALID: &str = "Paste a Spotify, Apple Music, YouTube or Deezer track, album or playlist link.";
 
 fn normalize(input: &str) -> Result<String, String> {
     if input == "spotify:liked" {
@@ -39,6 +39,9 @@ fn normalize(input: &str) -> Result<String, String> {
                 | "youtu.be"
                 | "deezer.com"
                 | "www.deezer.com"
+                | "music.apple.com"
+                | "geo.music.apple.com"
+                | "itunes.apple.com"
         )
         || url.path() == "/"
     {
@@ -97,5 +100,6 @@ mod tests {
     #[test]
     fn supports_other_providers() {
         assert_eq!(parse("spotify:track:0123456789012345678901 https://www.deezer.com/en/album/42 open.spotify.com/playlist/0123456789012345678901").unwrap().len(),3);
+        assert!(parse("https://music.apple.com/us/album/better-together/1440857781?i=1440857786").is_ok());
     }
 }

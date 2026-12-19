@@ -52,6 +52,11 @@ pub fn call(e: &Arc<Engine>, method: &str, args: &[Value]) -> Result<Value, Stri
             e.retry(id(0)?, a(1).as_bool().unwrap_or(false))?;
             Value::Null
         }
+        "retry_item" => {
+            e.retry_item(id(0)?)?;
+            Value::Null
+        }
+        "retry_failed" => json!(e.retry_failed()),
         "clear_finished" => {
             e.clear_finished();
             Value::Null
@@ -75,6 +80,11 @@ pub fn call(e: &Arc<Engine>, method: &str, args: &[Value]) -> Result<Value, Stri
         "fix_library" => json!(e.fix_library()),
         "duplicates" => json!(e.duplicates()),
         "recycle" => json!(e.recycle(&s(0))?),
+        "recycle_duplicates" => {
+            let list = a(0).as_array().ok_or("Expected a list of files")?;
+            let files: Vec<_> = list.iter().filter_map(|x| Some((x["path"].as_str()?.to_owned(), x["keep"].as_str().map(str::to_owned)))).collect();
+            e.recycle_duplicates(&files)
+        }
         "bad_files" => json!(e.bad_files()),
         "discover" => json!(e.discover()),
         "discover_cached" => e.discover_cached(),
@@ -251,7 +261,9 @@ pub fn open_path(path: &Path, reveal: bool) -> Result<(), String> {
     let mut cmd = if cfg!(windows) {
         if reveal {
             let mut c = std::process::Command::new("explorer");
-            c.arg(format!("/select,{}", path.display()));
+            // Explorer wants only the path in quotes; quoting the whole argument opens Documents
+            #[cfg(windows)]
+            std::os::windows::process::CommandExt::raw_arg(&mut c, format!("/select,\"{}\"", path.display()));
             c
         } else {
             let mut c = std::process::Command::new("explorer");

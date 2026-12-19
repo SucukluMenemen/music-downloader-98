@@ -113,9 +113,11 @@ legend { background: var(--face); padding: 0 3px; }
 table.list { width: 100%; border-collapse: collapse; table-layout: fixed; }
 table.list th { background: var(--face); box-shadow: var(--raised); font-weight: normal; text-align: left; padding: 2px 4px; position: sticky; top: 0; z-index: 1; white-space: nowrap; }
 table.list td { padding: 1px 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; height: 18px; }
+table.list td.wrap { white-space: normal; overflow-wrap: anywhere; }
+.dupe-tools { position: sticky; top: 0; left: 0; z-index: 2; flex-wrap: wrap; margin: 0; padding: 4px; background: var(--face); }
 table.list tr:hover td { background: var(--navy); color: #fff; }
 table.list tr:hover .st-Failed { color: #ffb0b0; }
-.c-n { width: 32px; } .c-src { width: 100px; } .c-q { width: 175px; } .c-size { width: 62px; text-align: right; }
+.c-n { width: 32px; } .c-ord { width: 50px; text-align: right; } .c-src { width: 100px; } .c-q { width: 175px; } .c-size { width: 62px; text-align: right; }
 .c-st { width: 190px; } .c-bar { width: 100px; } .c-spd { width: 72px; text-align: right; } .c-eta { width: 60px; text-align: right; }
 .c-act { width: 62px; text-align: right; }
 button.tiny { min-width: 0; min-height: 16px; height: 16px; padding: 0 4px; font-size: 10px; margin-left: 2px; line-height: 14px; }

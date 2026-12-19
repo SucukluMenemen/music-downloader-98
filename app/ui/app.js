@@ -2,9 +2,10 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const collapsed = {};
 let sortKey = "n", sortDir = 1;          // click a column header to sort; again to reverse
-const STATUS_ORDER = { Downloading: 0, Searching: 1, Queued: 2, Failed: 3, Cancelled: 4, Skipped: 5, Done: 6 };
+const STATUS_ORDER = { Downloading: 0, Searching: 1, Waiting: 2, Queued: 2, Failed: 3, Cancelled: 4, Skipped: 5, Done: 6 };
+const working = (i) => ["Downloading", "Searching", "Waiting"].includes(i.status);
 const SORTERS = {
-  n: (i) => i.n, artist: (i) => i.artist.toLowerCase(), title: (i) => i.title.toLowerCase(),
+  n: (i) => i.n, order: (i) => i.order ?? (working(i) ? 0 : Infinity), artist: (i) => i.artist.toLowerCase(), title: (i) => i.title.toLowerCase(),
   source: (i) => i.source, quality: (i) => i.quality, size: (i) => i.size || 0,
   status: (i) => STATUS_ORDER[i.status] ?? 9, progress: (i) => i.progress, speed: (i) => i.speed || 0,
   eta: (i) => (i.eta == null ? Infinity : i.eta), playlist: (i) => (i.playlist || "").toLowerCase(),
@@ -89,7 +90,7 @@ $("url").addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
 
 // Rendering: the list is only rebuilt when its shape changes (songs added/removed, sorting, folding).
 // Otherwise only the rows and playlist headers whose text changed are swapped, which keeps CPU low.
-const HEAD_COLS = () => `${th("n", "#", "c-n")}${th("artist", "Artist", "c-ar")}${th("title", "Title", "c-ti")}`;
+const HEAD_COLS = () => `${th("n", "#", "c-n")}${th("order", "Order", "c-ord")}${th("artist", "Artist", "c-ar")}${th("title", "Title", "c-ti")}`;
 const TAIL_COLS = () => `${th("source", "Source", "c-src")}${th("quality", "Quality", "c-q")}${th("size", "Size", "c-size")}${th("status", "Status", "c-st")}${th("progress", "Progress", "c-bar")}${th("speed", "Speed", "c-spd")}${th("eta", "Time left", "c-eta")}<th class="c-act"></th>`;
 let shownShape = "", shownParts = {};
 
@@ -97,7 +98,7 @@ function renderJobs(jobs) {
   const box = $("jobs");
   $("single-btn").textContent = singleList ? "Group by playlist" : "Show as one list";
   if (!jobs.length) {
-    if (shownShape !== "empty") box.innerHTML = '<div class="empty">No downloads yet.<br><br>Paste a Spotify or YouTube Music link above and click Download.</div>';
+    if (shownShape !== "empty") box.innerHTML = '<div class="empty">No downloads yet.<br><br>Paste a Spotify, Apple Music or YouTube Music link above and click Download.</div>';
     shownShape = "empty";
     return;
   }
@@ -109,7 +110,7 @@ function renderJobs(jobs) {
   if (singleList) {
     const pending = jobs.filter(j => !j.items.length || j.counts.Interrupted);
     pending.forEach(j => {parts["h"+j.id] = headHtml(j);});
-    const all = sortItems(jobs.flatMap((j) => j.items.map((i) => Object.assign({}, i, { playlist: j.name }))));
+    const all = sortItems(jobs.flatMap((j) => j.items.map((i) => Object.assign({}, i, { playlist: j.name, paused: j.paused }))));
     all.forEach((i) => (parts["r" + i.id] = rowHtml(i, true)));
     shape = "one|" + pending.map(j => j.id).join(",") + "|" + sortKey + sortDir + "|" + all.map((i) => i.id).join(",");
     html = () => pending.map(j => parts["h"+j.id]).join("") + `<table class="list single"><thead><tr>${HEAD_COLS()}${th("playlist", "Playlist", "c-pl")}${TAIL_COLS()}</tr></thead><tbody>${all.map((i) => parts["r" + i.id]).join("")}</tbody></table>`;
@@ -117,7 +118,7 @@ function renderJobs(jobs) {
     const blocks = jobs.map((j) => {
       parts["h" + j.id] = headHtml(j);
       const items = collapsed[j.id] ? [] : sortItems(j.items);
-      items.forEach((i) => (parts["r" + i.id] = rowHtml(i, false)));
+      items.forEach((i) => (parts["r" + i.id] = rowHtml({ ...i, paused: j.paused }, false)));
       return { j, items };
     });
     shape = "grp|" + sortKey + sortDir + "|" + blocks.map((b) => b.j.id + (b.j.error ? "e" : "") + ":" + b.items.map((i) => i.id).join(",")).join("|");
@@ -130,6 +131,7 @@ function renderJobs(jobs) {
     const scroll = box.scrollTop;
     box.innerHTML = html();
     box.scrollTop = scroll;
+    applyColWidths();
   } else {
     for (const id in parts) {
       if (parts[id] !== shownParts[id]) {
@@ -171,15 +173,15 @@ function headHtml(j) {
 function rowHtml(i, withPlaylist) {
   return `
       <tr id="r${i.id}" title="${esc(i.message || i.file)}" ondblclick="api('show_file', ${esc(JSON.stringify(i.file))})">
-        <td class="c-n">${esc(i.n)}</td><td>${esc(i.artist)}</td><td>${esc(i.title)}</td>${withPlaylist ? `<td class="c-pl">${esc(i.playlist)}</td>` : ""}
+        <td class="c-n">${esc(i.n)}</td><td class="c-ord" title="${i.order ? "Number " + i.order + " in line to download" : working(i) ? "Downloading now" : ""}">${i.order || (working(i) ? "now" : "")}</td><td class="c-ar">${esc(i.artist)}</td><td class="c-ti">${esc(i.title)}</td>${withPlaylist ? `<td class="c-pl">${esc(i.playlist)}</td>` : ""}
         <td class="c-src">${esc(i.source)}</td>
         <td class="c-q" title="${esc(i.quality)}">${esc(i.quality)}</td>
         <td class="c-size">${fmtSize(i.size)}</td>
-        <td class="c-st st-${esc(i.status)}">${esc(i.status === "Downloading" || i.status === "Searching" ? i.message || i.status : i.status === "Failed" ? "Failed: " + i.message : i.status)}</td>
+        <td class="c-st st-${esc(i.status)}">${esc(i.status === "Downloading" || i.status === "Searching" ? i.message || i.status : i.status === "Failed" ? "Failed: " + i.message : i.status === "Queued" && i.paused ? "Paused" : i.status === "Skipped" && i.message.startsWith("No ") ? i.message : i.status)}</td>
         <td class="c-bar">${i.status === "Downloading" || i.status === "Done" || i.status === "Skipped" ? `<div class="progress"><div style="width:${Math.round(i.progress * 100)}%"></div></div>` : ""}</td>
         <td class="c-spd">${fmtSpeed(i.speed)}</td>
         <td class="c-eta">${fmtEta(i.eta)}</td>
-        <td class="c-act">${window.listening && i.file && ["Done","Skipped"].includes(i.status) ? `<button class="tiny" title="Play this song" onclick="event.stopPropagation();listening.playDownload(null,${i.id})">&#9654;</button>` : ""}${["Done", "Skipped", "Cancelled", "Interrupted", "Missing"].includes(i.status) ? "" : `<button class="tiny" title="Skip this song" onclick="event.stopPropagation();api('skip_item', ${i.id}).then(refresh)">Skip</button>`}<button class="tiny" title="Remove from Downloads and any active playlist. Keep the file." onclick="event.stopPropagation();api('remove_item', ${i.id}).then(refresh)">&#10005;</button></td>
+        <td class="c-act">${window.listening && i.file && ["Done","Skipped"].includes(i.status) ? `<button class="tiny" title="Play this song" onclick="event.stopPropagation();listening.playDownload(null,${i.id})">&#9654;</button>` : ""}${["Failed", "Cancelled", "Missing", "Interrupted"].includes(i.status) ? `<button class="tiny" title="Try this song again" onclick="event.stopPropagation();api('retry_item', ${i.id}).then(refresh)">Retry</button>` : ""}${["Done", "Skipped", "Failed", "Cancelled", "Interrupted", "Missing"].includes(i.status) ? "" : `<button class="tiny" title="Skip this song" onclick="event.stopPropagation();api('skip_item', ${i.id}).then(refresh)">Skip</button>`}<button class="tiny" title="Remove from Downloads and any active playlist. Keep the file." onclick="event.stopPropagation();api('remove_item', ${i.id}).then(refresh)">&#10005;</button></td>
       </tr>`;
 }
 
@@ -200,11 +202,12 @@ async function refresh() {
   if ($("tab-downloads").hidden) shownShape = "";
   else if (s.jobs || !shownShape) renderJobs(savedJobs);
   $("sb-slsk").textContent = "Soulseek: " + s.soulseek;
-  let total = 0, done = 0, busy = 0;
+  let total = 0, done = 0, busy = 0, failed = 0;
   savedJobs.forEach((j) => j.items.forEach((i) => {
     total++;
     if (i.status === "Done" || i.status === "Skipped") done++;
     if (i.status === "Downloading" || i.status === "Searching") busy++;
+    if (i.status === "Failed") failed++;
   }));
   if (done !== previousDone) window.listening?.changed();
   previousDone = done;
@@ -213,6 +216,8 @@ async function refresh() {
   busyNow = busy > 0 || (s.speed || 0) > 0;
   maxSpeed = Math.max(maxSpeed * 0.999, s.speed || 0, 1);
   $("sb-speed-text").textContent = s.paused ? "Paused" : s.speed ? fmtSpeed(s.speed) : "Idle";
+  $("retry-failed").hidden = !failed;
+  $("retry-failed").textContent = `Retry failed (${failed})`;
   $("pause-all").textContent = s.paused ? "Resume all" : "Pause all";
   $("pause-all").dataset.on = s.paused ? "1" : "";
   $("sb-speed-bar").style.width = Math.round(((s.speed || 0) / maxSpeed) * 100) + "%";
@@ -287,7 +292,7 @@ async function upgrade(mode) {
 }
 
 // ---------------------------------------------------------------- settings
-const FIELDS = ["output_dir", "quality_pref", "slsk_max_connections", "slsk_new_per_second", "wishlist_days", "smart_playlists", "follow_enabled", "follow_artists", "auto_sync_hours", "replaygain", "lyrics", "slsk_min_mp3_kbps", "flac_to_mp3", "flac_mp3_kbps", "write_playlists", "playlist_dir", "sync_on_start", "use_soulseek", "use_youtube", "parallel_downloads", "youtube_parallel", "youtube_mp3_kbps", "max_download_kbps", "slsk_start_seconds", "slsk_max_queued",
+const FIELDS = ["output_dir", "quality_pref", "slsk_max_connections", "slsk_new_per_second", "wishlist_days", "smart_playlists", "follow_enabled", "follow_artists", "auto_sync_hours", "replaygain", "lyrics", "slsk_min_mp3_kbps", "flac_to_mp3", "flac_mp3_kbps", "write_playlists", "playlist_dir", "sync_on_start", "use_soulseek", "use_youtube", "keep_awake", "parallel_downloads", "youtube_parallel", "youtube_mp3_kbps", "max_download_kbps", "slsk_start_seconds", "slsk_max_queued",
   "slsk_username", "slsk_password", "slsk_connect_on_start", "slsk_listen_port", "slsk_share_downloads", "slsk_upload_kbps", "slsk_upload_slots", "slsk_min_speed_kbps", "spotify_client_id", "spotify_client_secret",
   "aria2c_path", "ffmpeg_path", "yt_dlp_path"];
 
@@ -397,12 +402,30 @@ async function copyLog(btn) {
 // ---------------------------------------------------------------- resizable columns
 // Drag the right edge of a column header. Widths are kept (per column) between restarts.
 const colWidths = JSON.parse(localStorage.getItem("colWidths") || "{}");
+const COL_W = { "c-n": 36, "c-ord": 50, "c-pl": 160, "c-src": 90, "c-q": 140, "c-size": 74, "c-st": 190, "c-bar": 90, "c-spd": 78, "c-eta": 72, "c-act": 104 };
+const COL_RIGID = ["c-n", "c-ord", "c-act"], NAMES_MIN = 300;
+// Artist and Title get what the other columns leave, and never less than NAMES_MIN together: in a
+// narrow window the others shrink first, and then the list scrolls sideways.
 function applyColWidths() {
+  const room = $("jobs").clientWidth - 10;
+  if (room <= 0) return;
   let st = document.getElementById("col-widths");
   if (!st) { st = document.createElement("style"); st.id = "col-widths"; document.head.appendChild(st); }
-  st.textContent = Object.entries(colWidths).map(([c, w]) => `table.list .${c} { width: ${w}px; }`).join(" ");
+  const cols = Object.keys(COL_W).filter((c) => c !== "c-pl" || singleList);
+  const w = Object.fromEntries(cols.map((c) => [c, colWidths[c] || COL_W[c]]));
+  COL_RIGID.forEach((c) => (w[c] = Math.max(w[c], COL_W[c])));
+  const sum = (list) => list.reduce((n, c) => n + w[c], 0);
+  const soft = cols.filter((c) => !COL_RIGID.includes(c));
+  const scale = Math.min(1, (room - NAMES_MIN - sum(COL_RIGID)) / sum(soft));
+  soft.forEach((c) => (w[c] = Math.max(48, Math.floor(w[c] * scale))));
+  const names = Math.max(NAMES_MIN, room - sum(cols));
+  const ar = colWidths["c-ar"] || 2, ti = colWidths["c-ti"] || (colWidths["c-ar"] ? Math.max(120, names - ar) : 3);
+  w["c-ar"] = Math.round(Math.min(names - 120, Math.max(100, names * ar / (ar + ti))));
+  st.textContent = Object.entries(w).map(([c, x]) => `#jobs table.list .${c} { width: ${x}px; }`).join(" ")
+    + ` #jobs table.list { min-width: ${sum(cols) + NAMES_MIN}px; }`;
 }
 applyColWidths();
+window.addEventListener("resize", applyColWidths);
 let colDrag = null;
 document.addEventListener("mousedown", (e) => {
   const th = e.target.closest("table.list th");
@@ -512,22 +535,55 @@ function ipodWatch() {
 function fixLibrary() {
   startTool("fix_library", (r) => ($("tool-state").textContent = r.error ? "Failed: " + r.error : `Done: ${r.albums || 0} album name(s) filled in, ${r.covers || 0} cover(s) made smaller, levelling/lyrics added to ${r.updated} song(s).`));
 }
+// Duplicates: the first (largest) copy of each song stays; the others can be ticked and removed together.
 function findDupes() {
   $("dupes").innerHTML = '<div class="empty">Looking...</div>';
   startTool("duplicates", (r) => {
-    const g = r.groups || [];
-    $("dupes").innerHTML = !g.length ? '<div class="empty">No duplicates found.</div>'
-      : `<table class="list"><thead><tr><th>File</th><th style="width:130px">Quality</th><th style="width:70px">Size</th><th style="width:170px"></th></tr></thead><tbody>` +
-        g.map((grp) => grp.map((f, n) => `<tr${n === 0 ? ' style="font-weight:bold"' : ""} title="${esc(f.path)}">
-          <td>${esc(f.rel)}</td><td>${esc(f.quality)}</td><td class="c-size">${fmtSize(f.size)}</td>
-          <td style="text-align:right"><button class="small" onclick="api('show_file', ${esc(JSON.stringify(f.path))})">Show</button>
-          <button class="small" onclick="recycleFile(this, ${esc(JSON.stringify(f.path))})">Move to trash</button></td></tr>`).join("") +
-          '<tr><td colspan="4" style="height:6px"></td></tr>').join("") + "</tbody></table>";
+    window._dupes = (r.groups || []).map((g) => g.map((f) => ({ ...f, on: f.extra })));
+    drawDupes();
   });
 }
-async function recycleFile(btn, path) {
-  if (!await confirmChange("Move this file to the trash?\n\n" + path)) return;
-  try { await api("recycle", path); btn.closest("tr").remove(); } catch (e) { alert(e); }
+function drawDupes() {
+  const g = window._dupes;
+  if (!g.length) return ($("dupes").innerHTML = '<div class="empty">No duplicates found.</div>');
+  $("dupes").innerHTML = `<div class="row dupe-tools"><button id="dupes-go" onclick="trashDupes()"></button>
+      <button onclick="tickDupes(true)">Tick all extra copies</button><button onclick="tickDupes(false)">Untick all</button>
+      <span class="hint">The bold copy is the largest file and stays. Copies with another length may be another version, so they aren't ticked.</span></div>
+    <table class="list"><thead><tr><th style="width:26px"></th><th>File</th><th style="width:130px">Quality</th><th style="width:54px">Length</th><th style="width:70px">Size</th><th style="width:74px"></th></tr></thead><tbody>` +
+    g.map((grp, a) => grp.map((f, b) => `<tr${b === 0 ? ' style="font-weight:bold"' : ""} title="${esc(f.path)}">
+      <td><input type="checkbox" aria-label="Remove this copy" data-a="${a}" data-b="${b}" ${f.on ? "checked" : ""} onchange="_dupes[${a}][${b}].on = this.checked; countDupes()"></td>
+      <td>${esc(f.rel)}</td><td>${esc(f.quality)}</td><td>${fmtEta(f.duration)}</td><td class="c-size">${fmtSize(f.size)}</td>
+      <td style="text-align:right"><button class="small" onclick="api('show_file', ${esc(JSON.stringify(f.path))})">Show</button></td></tr>`).join("") +
+      '<tr><td colspan="6" style="height:6px"></td></tr>').join("") + "</tbody></table>";
+  countDupes();
+}
+function countDupes() {
+  const on = window._dupes.flat().filter((f) => f.on);
+  $("dupes-go").textContent = `Move ${on.length} ticked to trash (${fmtSize(on.reduce((n, f) => n + f.size, 0)) || "0 MB"})`;
+  $("dupes-go").disabled = !on.length;
+}
+function tickDupes(on) {
+  window._dupes.forEach((g) => g.forEach((f) => (f.on = on && f.extra)));
+  drawDupes();
+}
+async function trashDupes() {
+  const list = window._dupes.flatMap((g) => {
+    const keep = g.find((f) => !f.on);
+    return g.filter((f) => f.on).map((f) => ({ path: f.path, keep: keep ? keep.path : null }));
+  });
+  const gone = window._dupes.filter((g) => g.every((f) => f.on)).length;
+  if (!await confirmChange(`Move ${list.length} file(s) to the trash?\n\nPlaylists that use them will use the copy that stays.`
+    + (gone ? `\n\nCareful: for ${gone} song(s) every copy is ticked, so none would be left.` : ""))) return;
+  $("dupes-go").disabled = true;
+  $("dupes-go").textContent = "Moving to trash...";
+  try {
+    const r = await api("recycle_duplicates", list);
+    const moved = new Set(r.moved);
+    window._dupes = window._dupes.map((g) => g.filter((f) => !moved.has(f.path))).filter((g) => g.length > 1);
+    $("tool-state").textContent = `${r.moved.length} file(s) moved to the trash.`;
+    if (r.errors.length) alert("Couldn't move:\n\n" + r.errors.slice(0, 10).join("\n"));
+  } catch (e) { alert(e); }
+  drawDupes();
 }
 
 // Two panes: what will be on the iPod (left) and the PC's other playlists (right). Move playlists across, then Sync.
@@ -621,10 +677,10 @@ function badFiles() {
     window._bad = b;
     $("dupes").innerHTML = !b.length ? `<div class="empty">All ${r.checked || 0} songs look fine.</div>`
       : `<div class="row"><button onclick="api('redownload', _bad.map(x => x.path)).then(n => alert(n + ' song(s) queued for a fresh copy from Soulseek (see Downloads).'))">Re-download all from Soulseek</button></div>` +
-        `<table class="list"><thead><tr><th>File</th><th style="width:300px">Problem</th><th style="width:110px">Quality</th><th style="width:150px"></th></tr></thead><tbody>` +
-        b.map((f) => `<tr title="${esc(f.path)}"><td>${esc(f.rel)}</td><td class="st-Failed">${esc(f.problems.join("; "))}</td><td>${esc(f.quality)}</td>
+        `<table class="list bad-list"><thead><tr><th>File</th><th style="width:34%">Problem</th><th style="width:100px">Quality</th><th style="width:150px"></th></tr></thead><tbody>` +
+        b.map((f) => `<tr title="${esc(f.path)}"><td class="wrap">${esc(f.rel)}</td><td class="st-Failed wrap">${esc(f.problems.join("; "))}</td><td>${esc(f.quality)}</td>
           <td style="text-align:right"><button class="small" onclick="api('show_file', ${esc(JSON.stringify(f.path))})">Show</button>
-          <button class="small" onclick="api('redownload', [${esc(JSON.stringify(f.path))}]).then(n => this.textContent = n ? 'Queued' : 'MP3 only')">Re-download</button></td></tr>`).join("") + "</tbody></table>";
+          <button class="small" onclick="api('redownload', [${esc(JSON.stringify(f.path))}]).then(n => this.textContent = n ? 'Queued' : 'Not found')">Re-download</button></td></tr>`).join("") + "</tbody></table>";
   });
 }
 

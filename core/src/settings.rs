@@ -39,6 +39,7 @@ fn defaults(paths: &Paths) -> Map<String, Value> {
         "slsk_max_queued": 3,
         "slsk_max_users": 8,
         "slsk_min_speed_kbps": 100,
+        "keep_awake": true,
         "parallel_downloads": 3,
         "youtube_parallel": 4,
         "youtube_mp3_kbps": "auto",

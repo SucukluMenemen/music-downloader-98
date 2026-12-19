@@ -6,7 +6,7 @@ use unicode_normalization::UnicodeNormalization;
 
 pub const BAD_WORDS: &[&str] = &[
     "remix", "live", "instrumental", "karaoke", "acapella", "cover", "edit", "mix", "sped", "slowed",
-    "nightcore", "remaster",
+    "nightcore", "remaster", "vs", "mashup", "bootleg", "tribute",
 ];
 const STOP_WORDS: &[&str] = &["the", "a", "and", "feat", "ft", "featuring", "with"];
 

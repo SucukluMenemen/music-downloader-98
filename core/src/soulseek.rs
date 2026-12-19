@@ -175,8 +175,16 @@ pub fn search_query(t: &Track) -> String {
     q.join(" ").chars().take(120).collect()
 }
 
+/// The search with its one-letter words kept ("t rex debora", "a ha take on me"), when that differs.
+pub fn full_query(t: &Track) -> Option<String> {
+    let q = norm(&format!("{} {}", t.first_artist(), crate::text::bare_title(&t.title)));
+    let q: String = q.chars().take(120).collect();
+    (q != search_query(t)).then_some(q)
+}
+
 #[derive(Clone, Debug)]
 pub struct Cand {
+
     pub score: f64,
     pub user: String,
     pub path: String,
@@ -209,7 +217,7 @@ pub fn rank(t: &Track, results: &[SearchResult], pref: &str, min_mp3_kbps: i64) 
             if !aw.is_empty() && aw.is_disjoint(&pw) {
                 continue;
             }
-            if BAD_WORDS.iter().any(|b| bw.contains(*b) && !title_words.iter().any(|w| w == b)) {
+            if BAD_WORDS.iter().any(|b| bw.contains(*b) && !aw.contains(*b) && !title_words.iter().any(|w| w == b)) {
                 continue;
             }
             let dur = f.attr(1).map(|d| d as f64);
@@ -618,6 +626,24 @@ impl Soulseek {
         }
     }
 
+    /// Someone else logged in with this account, or it was switched off: waiting won't help.
+    pub fn gone(&self) -> bool {
+        let st = self.status();
+        st.starts_with("Kicked") || st == "Not connected" || st == "No account set" || st.starts_with("Password")
+    }
+
+    /// The computer just woke up: the old connection is dead even if it doesn't know it yet.
+    pub fn woke(&self) {
+        {
+            let mut st = self.state.lock().unwrap();
+            st.next_try = 0.0;
+            st.backoff = 0.0;
+        }
+        if let Some(sess) = self.session() {
+            self.lost(&sess, false);
+        }
+    }
+
     /// Background: log back in once a retry is due, so Soulseek comes back even when no song is
     /// asking for it, and warn when it has been down a long time.
     pub fn watchdog(&self) {
@@ -701,8 +727,11 @@ impl Soulseek {
 
     // ------------------------------------------------------------------------ search
     pub fn search(&self, t: &Track) -> Result<(String, Vec<SearchResult>), String> {
+        self.search_for(search_query(t))
+    }
+
+    pub fn search_for(&self, q: String) -> Result<(String, Vec<SearchResult>), String> {
         let seconds = self.s.f64("slsk_search_seconds").clamp(3.0, 60.0);
-        let q = search_query(t);
         {
             // one search start every SEARCH_GAP s, across all songs
             let mut last = self.last_search.lock().unwrap();
@@ -785,7 +814,9 @@ impl Soulseek {
             let (user, file) = (t.user.clone(), t.filename.clone());
             std::thread::spawn(move || s2.send_peer(&user, Msg::new(43).str(&file).bytes(), true));
         };
-        queue(sess);
+        if !paused() {
+            queue(sess);
+        }
         let stall = self.s.f64("slsk_stall_seconds").max(10.0);
         let start_limit = self.s.f64("slsk_start_seconds").max(5.0);
         let min_speed = self.s.f64("slsk_min_speed_kbps") * 1024.0;
@@ -795,7 +826,16 @@ impl Soulseek {
         let mut samples: Vec<(Instant, u64)> = Vec::new();
         let mut dl_start: Option<(Instant, u64)> = None;
         let mut asked_place = false;
+        let mut tick = now();
         loop {
+            // the computer was asleep: that time doesn't count as waiting or stalling
+            if now() - tick > 15.0 {
+                began = Instant::now();
+                last_change = began;
+                dl_start = None;
+                samples.clear();
+            }
+            tick = now();
             if cancelled() {
                 return Err("cancelled".into());
             }
@@ -1522,5 +1562,7 @@ mod tests {
     fn query() {
         let t = Track { artist: "Daft Punk".into(), title: "One More Time (Radio Edit) - Remastered".into(), ..Default::default() };
         assert_eq!(search_query(&t), "daft punk one more time");
+        assert_eq!(full_query(&t), None);
+        assert_eq!(full_query(&Track::new("T. Rex", "Debora")).as_deref(), Some("t rex debora"));
     }
 }

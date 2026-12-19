@@ -233,7 +233,7 @@ pub fn check_file(path: &Path, ffmpeg: &Path, expected: f64) -> Vec<String> {
     let mut problems = Vec::new();
     let Some(p) = tags::props(path) else { return vec!["can't be read (damaged file)".into()] };
     let (length, bitrate) = (p.duration, p.bitrate);
-    if length < 30.0 || (expected > 0.0 && length < expected * 0.85) {
+    if if expected > 0.0 { length < expected * 0.85 } else { length < 30.0 } {
         problems.push(if expected > 0.0 { format!("cut off ({length:.0} s of {expected:.0} s)") } else { format!("cut off ({length:.0} s)") });
     }
     let start = (length / 2.0 - 10.0).max(0.0);
@@ -241,6 +241,8 @@ pub fn check_file(path: &Path, ffmpeg: &Path, expected: f64) -> Vec<String> {
     cmd.args(["-v", "quiet", "-ss", &format!("{start:.1}"), "-t", "20", "-i"]).arg(path).args(["-ac", "1", "-ar", "44100", "-f", "s16le", "-"]);
     let pcm: Vec<f32> = match procs::output(&mut cmd, Duration::from_secs(60)) {
         Ok(out) => out.stdout.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]) as f32).collect(),
+        // no ffmpeg to check with: that says nothing about the song
+        Err(e) if e.kind() != std::io::ErrorKind::TimedOut => return problems,
         Err(_) => vec![],
     };
     if pcm.len() < 44100 {

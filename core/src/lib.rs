@@ -4,6 +4,7 @@
 #![recursion_limit = "256"]
 pub mod api;
 pub mod art;
+pub mod awake;
 pub mod db;
 pub mod downloads;
 pub mod engine;
@@ -14,7 +15,6 @@ pub mod libtools;
 pub mod listening;
 pub mod log;
 pub mod paths;
-pub mod pool;
 pub mod procs;
 pub mod progress;
 pub mod resolver;

@@ -48,7 +48,7 @@
     const revision = /^[a-f0-9]{7,64}$/i.test(info?.revision || "") ? info.revision.slice(0,9) : "";
     const theme = THEME_REGISTRY.find(t => t.id === document.body.dataset.theme)?.label;
     $("about-version").textContent = [version,edition,revision].filter(Boolean).join(" · ");
-    build = [["Platform",platform],["Theme",theme],["Links","Spotify, YouTube and Deezer"],["Project","SucukluMenemen / music-downloader-98"]];
+    build = [["Platform",platform],["Theme",theme],["Links","Spotify, Apple Music, YouTube and Deezer"],["Project","SucukluMenemen / music-downloader-98"]];
     const found = settings?._found;
     const available = key => !found ? "Unknown" : found[key] ? "Available" : "Missing";
     components = [["Desktop","Tauri 2 · Rust"],["Downloads","Rust · Soulseek · yt-dlp"],["Library","SQLite"],

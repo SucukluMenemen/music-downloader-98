@@ -3,17 +3,22 @@
 //! Tags are edited through lofty's TaggedFile, which keeps the frames it has no generic name for
 //! and writes them back. MP3s are saved as ID3 v2.3, which every iPod, Rockbox and car stereo reads.
 use crate::track::Track;
-use lofty::config::{ParseOptions, WriteOptions};
+use lofty::config::{ParseOptions, ParsingMode, WriteOptions};
 use lofty::file::{FileType, TaggedFile};
 use lofty::picture::{MimeType, Picture, PictureType};
 use lofty::prelude::*;
 use lofty::probe::Probe;
-use lofty::tag::{ItemValue, Tag, TagItem};
+use lofty::tag::{ItemValue, Tag, TagItem, TagType};
 use std::path::Path;
 
+/// Some songs have one malformed tag field (a cut-short rating is common). The strict reader
+/// refuses the whole file over it, so read those again leaving out what makes no sense.
 fn open(path: &Path, cover: bool) -> Result<TaggedFile, String> {
-    let mut opts = ParseOptions::new();
-    let opts = opts.read_cover_art(cover);
+    open_as(path, cover, ParsingMode::BestAttempt).or_else(|_| open_as(path, cover, ParsingMode::Relaxed))
+}
+
+fn open_as(path: &Path, cover: bool, mode: ParsingMode) -> Result<TaggedFile, String> {
+    let opts = ParseOptions::new().read_cover_art(cover).parsing_mode(mode);
     Probe::open(path)
         .map_err(|e| e.to_string())?
         .options(opts)
@@ -23,7 +28,24 @@ fn open(path: &Path, cover: bool) -> Result<TaggedFile, String> {
         .map_err(|e| e.to_string())
 }
 
-fn save(file: &TaggedFile, path: &Path) -> Result<(), String> {
+fn save(file: &mut TaggedFile, path: &Path) -> Result<(), String> {
+    // Rare extra tag that can only be rewritten beside an old ID3v1 tag; leave it as it is.
+    file.remove(TagType::Lyrics3v2);
+    // A comment without a language code (found in many shared MP3s) can't be written back.
+    for kind in file.tags().iter().map(|t| t.tag_type()).collect::<Vec<_>>() {
+        let Some(tag) = file.tag_mut(kind) else { continue };
+        if tag.items().all(|i| i.lang().iter().all(u8::is_ascii_alphabetic)) {
+            continue;
+        }
+        let mut items: Vec<TagItem> = tag.items().cloned().collect();
+        tag.retain(|_| false);
+        for mut i in items.drain(..) {
+            if !i.lang().iter().all(u8::is_ascii_alphabetic) {
+                i.set_lang(*b"XXX");
+            }
+            tag.push_unchecked(i);
+        }
+    }
     let mut opts = WriteOptions::default();
     let opts = opts.use_id3v23(true);
     file.save_to_path(path, opts).map_err(|e| e.to_string())
@@ -39,7 +61,7 @@ fn edit<T>(path: &Path, f: impl FnOnce(&mut Tag, FileType) -> T) -> Result<T, St
     }
     let tag = file.primary_tag_mut().ok_or("no tag")?;
     let out = f(tag, kind);
-    save(&file, path)?;
+    save(&mut file, path)?;
     Ok(out)
 }
 

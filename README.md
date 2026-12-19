@@ -1,6 +1,6 @@
 [![Music Downloader 98 for macOS, Windows and Linux](docs/site/images/cover.webp)](https://sucuklumenemen.github.io/music-downloader-98/)
 
-Paste a track, album or playlist link from Spotify, YouTube or Deezer. **Music Downloader 98** finds matching songs, adds tags and artwork, and saves them to your music folder.
+Paste a track, album or playlist link from Spotify, Apple Music, YouTube or Deezer. **Music Downloader 98** finds matching songs, adds tags and artwork, and saves them to your music folder.
 
 ## Download
 

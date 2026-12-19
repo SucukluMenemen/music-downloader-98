@@ -1,4 +1,4 @@
-//! Turn a Spotify, YouTube (Music) or Deezer link into a list of tracks.
+//! Turn a Spotify, Apple Music, YouTube (Music) or Deezer link into a list of tracks.
 use crate::http::{self, BROWSER_UA};
 use crate::settings::Settings;
 use crate::track::{Collection, Track};
@@ -19,6 +19,10 @@ pub static SPOTIFY_RE: LazyLock<Regex> = LazyLock::new(|| {
 });
 pub static YT_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(youtube\.com|youtu\.be)").unwrap());
 pub static DEEZER_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"deezer\.com/(?:[a-z]{2}/)?(track|album|playlist)/(\d+)").unwrap());
+
+pub static APPLE_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?:music|itunes)\.apple\.com/(?:([a-z]{2})/)?(album|song|playlist)/(?:[^/?#]+/)?(?:id)?(pl\.[A-Za-z0-9-]+|\d+)").unwrap()
+});
 
 fn s(v: &Value) -> String {
     v.as_str().unwrap_or("").to_owned()
@@ -526,4 +530,148 @@ pub fn resolve_deezer(url: &str) -> Result<Collection, String> {
         .collect();
     let name = if kind == "album" { format!("{} - {}", s(&d["artist"]["name"]), s(&d["title"])) } else { s(&d["title"]) };
     Ok(Collection { name, kind, source: "deezer".into(), tracks })
+}
+
+// ---------------------------------------------------------------------------- Apple Music
+/// Albums and songs come from Apple's public lookup service, playlists from their public web page.
+/// Neither needs an account.
+pub fn resolve_apple(url: &str, log: &dyn Fn(String)) -> Result<Collection, String> {
+    let c = APPLE_RE.captures(url).ok_or("That doesn't look like an Apple Music song, album or playlist link. Playlists in your own library need to be shared first.")?;
+    let country = c.get(1).map_or("us", |m| m.as_str()).to_owned();
+    let (kind, mut id) = (c[2].to_owned(), c[3].to_owned());
+    if kind == "playlist" {
+        let page = http::get(&format!("https://music.apple.com/{country}/playlist/{id}"), &[], &[("User-Agent", BROWSER_UA)], 30)?;
+        if !page.ok() {
+            return Err(format!("Apple Music: playlist not found (HTTP {}). Is it public?", page.status));
+        }
+        let (col, total) = apple_playlist(&page.text())?;
+        if total > col.tracks.len() {
+            log(format!("Note: Apple Music's public page lists only the first {} of {total} songs of '{}'.", col.tracks.len(), col.name));
+        }
+        return Ok(col);
+    }
+    // a song inside an album link: .../album/name/123?i=456
+    let query = parse_query(url.split_once('?').map_or("", |x| x.1).split('#').next().unwrap_or(""));
+    let song = query.iter().find(|(k, _)| k == "i").map(|x| x.1.clone()).filter(|i| !i.is_empty());
+    let one = kind == "song" || song.is_some();
+    if let Some(i) = song {
+        id = i;
+    }
+    let params = [("id", id), ("entity", "song".into()), ("limit", "200".into()), ("country", country)];
+    apple_lookup(&http::get_json("https://itunes.apple.com/lookup", &params, 20)?, one)
+}
+
+fn apple_album(name: &str) -> String {
+    name.trim_end_matches(" - Single").trim_end_matches(" - EP").to_owned()
+}
+
+fn apple_lookup(d: &Value, one: bool) -> Result<Collection, String> {
+    let all = d["results"].as_array().cloned().unwrap_or_default();
+    let mut songs: Vec<&Value> = all.iter().filter(|r| r["wrapperType"] == "track" && r["kind"] == "song").collect();
+    if one {
+        songs.truncate(1);
+    }
+    if songs.is_empty() {
+        return Err("Apple Music: nothing found at that link in that country's store.".into());
+    }
+    songs.sort_by_key(|t| (t["discNumber"].as_u64(), t["trackNumber"].as_u64()));
+    let album = all.iter().find(|r| r["wrapperType"] == "collection").unwrap_or(&Value::Null);
+    let tracks: Vec<Track> = songs
+        .iter()
+        .enumerate()
+        .map(|(n, t)| {
+            let artist = s(&t["artistName"]);
+            Track {
+                artist: artist.clone(),
+                title: s(&t["trackName"]),
+                album: apple_album(&s(&t["collectionName"])),
+                duration: t["trackTimeMillis"].as_f64().unwrap_or(0.0) / 1000.0,
+                number: n as u32 + 1,
+                artists: vec![artist],
+                cover: s(&t["artworkUrl100"]).replace("100x100bb", "1000x1000bb"),
+                track_no: t["trackNumber"].as_u64().unwrap_or(0) as u32,
+                disc_no: t["discNumber"].as_u64().unwrap_or(0) as u32,
+                year: s(&t["releaseDate"]).chars().take(4).collect(),
+                album_artist: s(&album["artistName"]),
+                ..Default::default()
+            }
+        })
+        .collect();
+    let (name, kind) = if one {
+        (tracks[0].label(), "track")
+    } else {
+        (format!("{} - {}", s(&album["artistName"]), apple_album(&s(&album["collectionName"]))), "album")
+    };
+    Ok(Collection { name, kind: kind.into(), source: "apple music".into(), tracks })
+}
+
+/// The songs in a playlist page's embedded data, and how many the playlist has in all.
+fn apple_playlist(html: &str) -> Result<(Collection, usize), String> {
+    let odd = || "Apple Music: couldn't read that playlist page.".to_string();
+    let start = html.find("id=\"serialized-server-data\"").ok_or_else(odd)?;
+    let body = &html[start..];
+    let body = &body[body.find('>').ok_or_else(odd)? + 1..];
+    let body = &body[..body.find("</script>").ok_or_else(odd)?];
+    let v: Value = serde_json::from_str(body).map_err(|_| odd())?;
+    let page = if v["data"].is_array() { &v["data"][0]["data"] } else { &v[0]["data"] };
+    let sections = page["sections"].as_array().ok_or_else(odd)?;
+    let of = |kind: &str| -> Vec<&Value> {
+        sections.iter().filter(|x| x["itemKind"] == kind).flat_map(|x| x["items"].as_array().into_iter().flatten()).collect()
+    };
+    let head = of("containerDetailHeaderLockup").first().copied().cloned().unwrap_or_default();
+    let mut tracks: Vec<Track> = Vec::new();
+    for t in of("trackLockup") {
+        let titles = |k: &str| -> Vec<String> { t[k].as_array().into_iter().flatten().map(|l| s(&l["title"])).filter(|x| !x.is_empty()).collect() };
+        let title = s(&t["title"]);
+        if title.is_empty() {
+            continue;
+        }
+        let artists = titles("subtitleLinks");
+        tracks.push(Track {
+            artist: if artists.is_empty() { s(&t["artistName"]) } else { artists.join(", ") },
+            title,
+            album: titles("tertiaryLinks").first().map(|a| apple_album(a)).unwrap_or_default(),
+            duration: t["duration"].as_f64().unwrap_or(0.0) / 1000.0,
+            number: tracks.len() as u32 + 1,
+            artists,
+            cover: s(&t["artwork"]["dictionary"]["url"]).replace("{w}x{h}bb.{f}", "1000x1000bb.jpg"),
+            ..Default::default()
+        });
+    }
+    if tracks.is_empty() {
+        return Err("Apple Music: no songs found in that playlist. Is it public?".into());
+    }
+    let total = head["trackCount"].as_u64().unwrap_or(0) as usize;
+    let name = Some(s(&head["title"])).filter(|n| !n.is_empty()).unwrap_or_else(|| "Apple Music playlist".into());
+    Ok((Collection { name, kind: "playlist".into(), source: "apple music".into(), tracks }, total))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn apple_links() {
+        let id = |u: &str| APPLE_RE.captures(u).map(|c| [c.get(1).map_or("", |m| m.as_str()).to_owned(), c[2].to_owned(), c[3].to_owned()].join(" "));
+        let is = |a: &str| Some(a.to_owned());
+        assert_eq!(id("https://music.apple.com/tr/album/better-together/1440857781?i=1440857786"), is("tr album 1440857781"));
+        assert_eq!(id("https://music.apple.com/us/playlist/todays-hits/pl.f4d106fed2bd"), is("us playlist pl.f4d106fed2bd"));
+        assert_eq!(id("https://music.apple.com/us/playlist/mine/pl.u-aBc12"), is("us playlist pl.u-aBc12"));
+        assert_eq!(id("https://music.apple.com/us/song/better-together/1440857786"), is("us song 1440857786"));
+        assert_eq!(id("https://music.apple.com/us/artist/jack/909253"), None);
+    }
+
+    #[test]
+    fn apple_playlist_page() {
+        let html = r#"<script type="application/json" id="serialized-server-data">{"data":[{"data":{"sections":[
+            {"itemKind":"containerDetailHeaderLockup","items":[{"title":"Hits","trackCount":3}]},
+            {"itemKind":"trackLockup","items":[{"title":"One","duration":208810,"subtitleLinks":[{"title":"A"},{"title":"B"}],
+              "tertiaryLinks":[{"title":"One - Single"}],"artwork":{"dictionary":{"url":"https://x/{w}x{h}bb.{f}"}}}]}]}}]}</script>"#;
+        let (c, total) = apple_playlist(html).unwrap();
+        assert_eq!((c.name.as_str(), total, c.tracks.len()), ("Hits", 3, 1));
+        let t = &c.tracks[0];
+        assert_eq!((t.artist.as_str(), t.album.as_str(), t.duration), ("A, B", "One", 208.81));
+        assert_eq!(t.cover, "https://x/1000x1000bb.jpg");
+        assert!(apple_playlist("<html></html>").is_err());
+    }
 }

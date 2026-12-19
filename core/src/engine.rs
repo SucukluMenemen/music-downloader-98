@@ -6,9 +6,8 @@ use crate::http::{is_network_error, online};
 use crate::listening::Listening;
 use crate::log::Log;
 use crate::paths::{ext_lower, is_within, normcase, rel, stem, Paths};
-use crate::pool::Pool;
 use crate::progress::Update;
-use crate::resolver::{self, Spotify, DEEZER_RE, LIKED_URL, SPOTIFY_RE, YT_RE};
+use crate::resolver::{self, Spotify, APPLE_RE, DEEZER_RE, LIKED_URL, SPOTIFY_RE, YT_RE};
 use crate::settings::Settings;
 use crate::soulseek::{SearchResult, Soulseek};
 use crate::tags::{self, describe, kbps};
@@ -68,6 +67,8 @@ pub struct ItemData {
     /// why earlier sources didn't work (Soulseek stage -> YouTube stage)
     pub errors: Vec<String>,
     pub ignore_existing: bool,
+    /// Soulseek didn't have it: waiting for a YouTube slot
+    pub want_yt: bool,
 }
 
 pub struct Item {
@@ -121,11 +122,11 @@ impl Item {
         }
     }
 
-    pub fn to_json(&self) -> Value {
+    pub fn to_json(&self, order: Option<usize>) -> Value {
         let d = self.d.lock().unwrap();
         let t = &d.track;
         let downloading = d.status == "Downloading";
-        json!({"id": self.id, "n": t.number, "artist": t.artist, "title": t.title, "album": t.album,
+        json!({"id": self.id, "n": t.number, "order": order, "artist": t.artist, "title": t.title, "album": t.album,
                "duration": t.duration, "status": d.status, "progress": (d.progress * 1000.0).round() / 1000.0,
                "message": d.message, "source": d.source, "file": d.file, "quality": d.quality, "size": d.size,
                "speed": if downloading { d.speed } else { 0.0 }, "eta": if downloading { json!(d.eta) } else { Value::Null }})
@@ -203,9 +204,9 @@ impl Job {
         self.d.lock().unwrap().cancelled
     }
 
-    pub fn to_json(&self, paused: bool) -> Value {
+    pub fn to_json(&self, paused: bool, order: &HashMap<u64, usize>) -> Value {
         let d = self.get();
-        let items: Vec<Value> = self.items().iter().map(|i| i.to_json()).collect();
+        let items: Vec<Value> = self.items().iter().map(|i| i.to_json(order.get(&i.id).copied())).collect();
         let mut counts = Map::new();
         for i in &items {
             let s = i["status"].as_str().unwrap_or("").to_owned();
@@ -219,7 +220,7 @@ impl Job {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 enum Stage {
     Normal,
     YouTube,
@@ -243,8 +244,9 @@ pub struct Engine {
     lib_words: Mutex<(Vec<(HashSet<String>, HashSet<String>, PathBuf)>, Option<Instant>)>,
     sched: Mutex<()>,
     store_lock: Mutex<()>,
-    pool: Pool,
-    yt_pool: Pool,
+    /// songs being worked on right now
+    running: Mutex<Vec<(Arc<Item>, Stage)>>,
+    closing: AtomicBool,
     pub tool: Mutex<Map<String, Value>>,
     net_warned: AtomicBool,
 }
@@ -269,8 +271,6 @@ impl Engine {
         if !connect_soulseek {
             let _ = settings.set("use_soulseek", json!(false));
         }
-        let par = settings.i64("parallel_downloads").clamp(1, MAX_PARALLEL) as usize;
-        let ytp = settings.i64("youtube_parallel").clamp(1, MAX_PARALLEL) as usize;
         let library = load_library(&store, &paths);
         let history = load_history(&store, &paths);
         let engine = Arc::new(Engine {
@@ -289,10 +289,8 @@ impl Engine {
             lib_words: Mutex::new((Vec::new(), None)),
             sched: Mutex::new(()),
             store_lock: Mutex::new(()),
-            // Soulseek songs spend most of their time in other users' queues; YouTube ones take
-            // seconds. Separate slots, so songs falling back to YouTube don't wait behind them.
-            pool: Pool::new(par, "dl"),
-            yt_pool: Pool::new(ytp, "yt"),
+            running: Mutex::new(Vec::new()),
+            closing: AtomicBool::new(false),
             tool: Mutex::new(new_tool("", false)),
             net_warned: AtomicBool::new(false),
         });
@@ -302,6 +300,10 @@ impl Engine {
         {
             let e = engine.clone();
             std::thread::Builder::new().name("presearch".into()).spawn(move || e.presearch_loop()).ok();
+        }
+        {
+            let e = engine.clone();
+            std::thread::Builder::new().name("awake".into()).spawn(move || e.awake_loop()).ok();
         }
         let s = &engine.settings;
         engine.log("Music Downloader 98 started.");
@@ -379,7 +381,12 @@ impl Engine {
         let list: Vec<Value> = if unchanged {
             vec![]
         } else {
-            jobs.iter().rev().map(|j| j.to_json(self.job_paused(&j.get()))).collect()
+            {
+            // each waiting song's place in line
+            let order: HashMap<u64, usize> = self.upcoming(Stage::Normal, usize::MAX).iter().enumerate().map(|(n, i)| (i.id, n + 1)).collect();
+            jobs.iter().rev().map(|j| j.to_json(self.job_paused(&j.get()), &order)).collect()
+        }
+
         };
         let speed: f64 = list.iter().flat_map(|j| j["items"].as_array().cloned().unwrap_or_default()).map(|i| i["speed"].as_f64().unwrap_or(0.0)).sum();
         let (lines, total) = self.log.since(log_from);
@@ -453,8 +460,10 @@ impl Engine {
             resolver::resolve_youtube(&self.settings, &url)?
         } else if DEEZER_RE.is_match(&url) {
             resolver::resolve_deezer(&url)?
+        } else if APPLE_RE.is_match(&url) {
+            resolver::resolve_apple(&url, &|m| self.log(m))?
         } else {
-            return Err("Paste a Spotify, YouTube Music or Deezer link (track, album or playlist).".into());
+            return Err("Paste a Spotify, Apple Music, YouTube Music or Deezer link (track, album or playlist).".into());
         };
         self.load(job, col);
         Ok(())
@@ -513,52 +522,105 @@ impl Engine {
         self.schedule();
     }
 
-    /// Links run one after another, in the order they were added. The next one starts as soon as
-    /// the current one has no songs left waiting for a worker.
-    pub fn schedule(self: &Arc<Self>) {
-        let _g = self.sched.lock().unwrap();
-        for j in self.jobs() {
+    /// Songs waiting to start, in the order they will. Links run in the order they were added;
+    /// quality upgrades come after every new download. Paused links are passed over, so the ones
+    /// behind them carry on.
+    fn upcoming(&self, stage: Stage, max: usize) -> Vec<Arc<Item>> {
+        let mut out = Vec::new();
+        let (later, first): (Vec<_>, Vec<_>) = self.jobs().into_iter().partition(|j| j.set(|d| d.kind == "upgrade"));
+        for j in first.into_iter().chain(later) {
             let d = j.get();
-            if d.cancelled || !d.error.is_empty() {
+            if !d.ready || d.cancelled || d.restored || !d.error.is_empty() || self.job_paused(&d) {
                 continue;
             }
-            if !d.started {
-                if !d.ready {
-                    return; // keep the order: wait until this link is read
+            for i in j.items() {
+                if out.len() >= max {
+                    return out;
                 }
-                j.set(|d| d.started = true);
-                let todo: Vec<Arc<Item>> = j.items().into_iter().filter(|i| i.status() == "Queued").collect();
-                if todo.is_empty() {
-                    // everything already owned: finish it off and go on
-                    if !j.items().is_empty() {
-                        let e = self.clone();
-                        let jj = j.clone();
-                        std::thread::spawn(move || e.finish_owned(&jj));
-                    }
-                    continue;
+                let waiting = i.set(|x| match stage {
+                    Stage::Normal => x.status == "Queued",
+                    Stage::YouTube => x.want_yt,
+                });
+                if waiting {
+                    out.push(i);
                 }
-                for it in todo {
-                    self.submit(it, Stage::Normal);
-                }
-                return;
             }
-            if j.items().iter().any(|i| i.status() == "Queued") {
-                return;
+        }
+        out
+    }
+
+    /// Start waiting songs while there are free slots. Soulseek songs spend most of their time in
+    /// other users' queues and YouTube ones take seconds, so each has its own slots. Songs held by
+    /// a pause don't take up a slot, and upgrades never keep a new download waiting.
+    pub fn schedule(self: &Arc<Self>) {
+        let _g = self.sched.lock().unwrap();
+        if self.closing.load(Ordering::Relaxed) {
+            return;
+        }
+        for j in self.jobs() {
+            let d = j.get();
+            if d.started || !d.ready || d.cancelled || !d.error.is_empty() {
+                continue;
+            }
+            let items = j.items();
+            if items.iter().all(|i| terminal(&i.status())) {
+                j.set(|d| d.started = true);
+                // everything already owned: finish it off
+                if !items.is_empty() {
+                    let e = self.clone();
+                    std::thread::spawn(move || e.finish_owned(&j));
+                }
+            }
+        }
+        for stage in [Stage::Normal, Stage::YouTube] {
+            let key = if stage == Stage::Normal { "parallel_downloads" } else { "youtube_parallel" };
+            let slots = self.settings.i64(key).clamp(1, MAX_PARALLEL) as usize;
+            loop {
+                let Some(it) = self.upcoming(stage, 1).pop() else { break };
+                let upgrade = |i: &Item| i.job.set(|d| d.kind == "upgrade");
+                let busy: Vec<bool> =
+                    self.running.lock().unwrap().iter().filter(|(i, s)| *s == stage && !self.is_paused(i)).map(|(i, _)| upgrade(i)).collect();
+                let new = busy.iter().filter(|u| !**u).count();
+                let free = if upgrade(&it) { busy.len() < slots } else { new < slots && busy.len() < MAX_PARALLEL as usize + 2 };
+                if !free {
+                    break;
+                }
+                it.job.set(|d| d.started = true);
+                it.set(|d| {
+                    d.want_yt = false;
+                    d.status = "Searching".into();
+                    d.message = "Starting...".into();
+                });
+                self.running.lock().unwrap().push((it.clone(), stage));
+                let e = self.clone();
+                std::thread::spawn(move || {
+                    e.process(&it, stage);
+                    e.running.lock().unwrap().retain(|(i, s)| !(i.id == it.id && *s == stage));
+                    e.schedule();
+                });
             }
         }
     }
 
-    fn submit(self: &Arc<Self>, it: Arc<Item>, stage: Stage) {
-        let e = self.clone();
-        let pool = match stage {
-            Stage::Normal => &self.pool,
-            Stage::YouTube => &self.yt_pool,
-        };
-        pool.submit(move || e.process(&it, stage));
+    /// Stay here while this song's link is paused.
+    fn hold(&self, it: &Item) {
+        let mut held = false;
+        while self.is_paused(it) && !self.closing.load(Ordering::Relaxed) {
+            held = true;
+            it.set(|d| {
+                d.message = "Paused".into();
+                d.speed = 0.0;
+                d.eta = None;
+            });
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        if held {
+            it.set(|d| d.message.clear());
+        }
     }
 
     /// Pause or resume one link (`job_id`) or everything (None).
-    pub fn pause(&self, job_id: Option<u64>, on: bool) {
+    pub fn pause(self: &Arc<Self>, job_id: Option<u64>, on: bool) {
         match job_id {
             None => {
                 self.paused.store(on, Ordering::Relaxed);
@@ -574,6 +636,7 @@ impl Engine {
         }
         self.log(format!("{}{}", if on { "Paused" } else { "Resumed" }, if job_id.is_none() { " all downloads." } else { "." }));
         self.changed(false);
+        self.schedule(); // a paused link lets the next one go on
     }
 
     fn finish_owned(self: &Arc<Self>, job: &Arc<Job>) {
@@ -587,7 +650,8 @@ impl Engine {
             j.set(|d| d.cancelled = true);
             for it in j.items() {
                 it.set(|d| {
-                    if d.status == "Queued" {
+                    if d.status == "Queued" || d.want_yt {
+                        d.want_yt = false;
                         d.status = "Cancelled".into();
                         d.message.clear();
                     }
@@ -608,14 +672,15 @@ impl Engine {
     }
 
     /// Stop or don't download this one song; it stays in the list and can be retried.
-    pub fn skip_item(&self, item_id: u64) {
-        if let Some((_, it)) = self.find_item(item_id) {
+    pub fn skip_item(self: &Arc<Self>, item_id: u64) {
+        if let Some((job, it)) = self.find_item(item_id) {
             let changed = it.set(|d| {
                 if d.status == "Done" || d.status == "Skipped" {
                     return false;
                 }
                 d.cancelled = true;
-                if d.status == "Queued" || d.status == "Failed" {
+                if d.status == "Queued" || d.status == "Failed" || d.want_yt {
+                    d.want_yt = false;
                     d.status = "Cancelled".into();
                     d.message = "Skipped by you".into();
                 }
@@ -623,12 +688,24 @@ impl Engine {
             });
             if changed {
                 self.changed(false);
+                self.settled(&job);
             }
         }
     }
 
+    /// The last open song was skipped or removed: the link may be finished now.
+    fn settled(self: &Arc<Self>, job: &Arc<Job>) {
+        let (e, j) = (self.clone(), job.clone());
+        std::thread::spawn(move || {
+            if !j.get().restored {
+                e.maybe_check(&j);
+            }
+            e.schedule();
+        });
+    }
+
     /// Stop this song and drop it from the list and the playlist file (a downloaded file is kept).
-    pub fn remove_item(&self, item_id: u64) {
+    pub fn remove_item(self: &Arc<Self>, item_id: u64) {
         let Some((j, it)) = self.find_item(item_id) else { return };
         it.set(|d| d.cancelled = true);
         let rest: Vec<Arc<Item>> = j.items().into_iter().filter(|x| x.id != item_id).collect();
@@ -638,6 +715,7 @@ impl Engine {
             self.write_playlist(&j, d.check_rounds > 0);
         }
         self.changed(true);
+        self.settled(&j);
     }
 
     /// Stop a job (also one still reading its link) and drop it from the list.
@@ -654,45 +732,62 @@ impl Engine {
         self.schedule();
     }
 
+    /// Queue this link's failed, skipped or unfinished songs again.
     pub fn retry(self: &Arc<Self>, job_id: u64, interrupted_only: bool) -> Result<(), String> {
+        let which: &[&str] = if interrupted_only { &["Interrupted"] } else { &["Failed", "Cancelled", "Missing"] };
         for j in self.jobs().into_iter().filter(|j| j.id == job_id) {
-            let d = j.get();
-            if d.legacy || (d.restored && d.kind == "upgrade") {
-                return Err("Use History to start a new sync or upgrade.".into());
-            }
-            let retryable: &[&str] = if interrupted_only { &["Interrupted"] } else { &["Failed", "Cancelled", "Missing"] };
-            let items = j.items();
-            if !items.iter().any(|i| retryable.contains(&i.status().as_str())) {
-                return Ok(());
-            }
-            if d.restored && normcase(Path::new(&d.folder)) != normcase(Path::new(&self.settings.str("output_dir"))) {
-                return Err("Restore the original download folder or sync again from History.".into());
-            }
-            j.set(|d| {
-                d.restored = false;
-                d.cancelled = false;
-                d.report.clear();
-                d.check_rounds = 1;
-            });
-            for it in items {
-                let go = it.set(|d| {
-                    if retryable.contains(&d.status.as_str()) {
-                        d.cancelled = false;
-                        d.status = "Queued".into();
-                        d.progress = 0.0;
-                        d.message.clear();
-                        true
-                    } else {
-                        false
-                    }
-                });
-                if go {
-                    self.submit(it, Stage::Normal);
-                }
-            }
-            self.changed(false);
+            self.requeue(&j, &|i| which.contains(&i.status().as_str()))?;
         }
+        self.schedule();
         Ok(())
+    }
+
+    /// Queue one song again.
+    pub fn retry_item(self: &Arc<Self>, item_id: u64) -> Result<(), String> {
+        if let Some((j, _)) = self.find_item(item_id) {
+            self.requeue(&j, &|i| i.id == item_id && matches!(i.status().as_str(), "Failed" | "Cancelled" | "Missing" | "Interrupted"))?;
+        }
+        self.schedule();
+        Ok(())
+    }
+
+    /// Queue every failed song in the list again. Returns how many.
+    pub fn retry_failed(self: &Arc<Self>) -> usize {
+        let failed = |i: &Item| matches!(i.status().as_str(), "Failed" | "Missing");
+        let n = self.jobs().iter().map(|j| self.requeue(j, &failed).unwrap_or(0)).sum();
+        self.schedule();
+        n
+    }
+
+    fn requeue(&self, j: &Arc<Job>, which: &dyn Fn(&Item) -> bool) -> Result<usize, String> {
+        let items: Vec<Arc<Item>> = j.items().into_iter().filter(|i| which(i)).collect();
+        if items.is_empty() {
+            return Ok(0);
+        }
+        let d = j.get();
+        if d.legacy || (d.restored && d.kind == "upgrade") {
+            return Err("Use History to start a new sync or upgrade.".into());
+        }
+        if d.restored && normcase(Path::new(&d.folder)) != normcase(Path::new(&self.settings.str("output_dir"))) {
+            return Err("Restore the original download folder or sync again from History.".into());
+        }
+        j.set(|d| {
+            d.restored = false;
+            d.cancelled = false;
+            d.report.clear();
+            d.check_rounds = 1;
+        });
+        for it in &items {
+            it.set(|d| {
+                d.cancelled = false;
+                d.status = "Queued".into();
+                d.progress = 0.0;
+                d.message.clear();
+                d.pre = Pre::None; // search again: other people are online now
+            });
+        }
+        self.changed(false);
+        Ok(items.len())
     }
 
     pub fn clear_finished(&self) {
@@ -719,24 +814,7 @@ impl Engine {
 
     // ------------------------------------------------------------------ one track
     fn process(self: &Arc<Self>, it: &Arc<Item>, stage: Stage) {
-        if self.is_paused(it) {
-            // don't start new songs while paused
-            let before = it.set(|d| {
-                let b = d.status.clone();
-                d.status = "Paused".into();
-                d.message = "Paused".into();
-                b
-            });
-            while self.is_paused(it) {
-                std::thread::sleep(Duration::from_millis(500));
-            }
-            it.set(|d| {
-                if d.status == "Paused" {
-                    d.status = before;
-                    d.message.clear();
-                }
-            });
-        }
+        self.hold(it);
         let kind = it.job.get().kind;
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match stage {
             Stage::YouTube => self.youtube_stage(it),
@@ -767,7 +845,6 @@ impl Engine {
         }
         self.maybe_check(&it.job);
         self.changed(false);
-        self.schedule();
     }
 
     // ------------------------------------------------------------------ finish check
@@ -793,11 +870,11 @@ impl Engine {
         let items = job.items();
         if d.kind == "upgrade" {
             let up = items.iter().filter(|i| i.status() == "Done").count();
-            let report = format!(
-                "Upgraded {up} of {} songs{}",
-                items.len(),
-                if d.upgrade_mode == "mp3" { " to real 320 kbps MP3s" } else { " to FLAC" }
-            );
+            let report = match d.upgrade_mode.as_str() {
+                "repair" => format!("Replaced {up} of {} songs with good copies", items.len()),
+                "mp3" => format!("Upgraded {up} of {} songs to real 320 kbps MP3s", items.len()),
+                _ => format!("Upgraded {up} of {} songs to FLAC", items.len()),
+            };
             self.log(&report);
             job.set(|d| d.report = report);
             return;
@@ -849,8 +926,8 @@ impl Engine {
                     x.progress = 0.0;
                     x.message.clear();
                 });
-                self.submit(it, Stage::Normal);
             }
+            self.schedule();
             self.lib_words.lock().unwrap().1 = None;
             return;
         }
@@ -985,25 +1062,72 @@ impl Engine {
     }
 
     // ------------------------------------------------------------------ quality upgrade
+    /// Give songs this app didn't download a library entry, from their tags (or file and folder
+    /// names when the tags can't be read).
+    fn adopt(&self, files: impl Iterator<Item = PathBuf>) {
+        let _g = self.store_lock.lock().unwrap();
+        let known: HashSet<String> = self.library.lock().unwrap().keys().cloned().collect();
+        for p in files {
+            let key = p.to_string_lossy().into_owned();
+            if known.contains(&key) || !p.is_file() {
+                continue;
+            }
+            let b = tags::basic(&p).unwrap_or_default();
+            let title = if b.title.is_empty() { stem(&p) } else { b.title };
+            let artist = if b.artist.is_empty() {
+                p.parent().and_then(Path::parent).and_then(Path::file_name).map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
+            } else {
+                b.artist
+            };
+            let artists: Vec<String> = artist.split(',').map(|a| a.trim().to_owned()).filter(|a| !a.is_empty()).collect();
+            let rec = json!({"artist": artist, "title": title, "album": b.album, "duration": b.duration,
+                             "artists": artists, "source": "", "quality": describe(&p)});
+            self.library_put(&key, rec);
+        }
+    }
+
+    /// A song's file was replaced: point the Downloads rows at the new one. A row that had failed
+    /// for the same song (`good`) is done now.
+    fn relist(&self, old: &str, new: &str, good: Option<(&Track, &str)>) {
+        for j in self.jobs() {
+            if j.set(|d| d.kind == "upgrade") {
+                continue;
+            }
+            let mut fixed = false;
+            for i in j.items() {
+                i.set(|d| {
+                    if d.file == old {
+                        d.file = new.to_owned();
+                    }
+                    let Some((t, quality)) = good else { return };
+                    if d.status == "Failed" && (d.file == new || d.track.label() == t.label()) {
+                        d.status = "Done".into();
+                        d.progress = 1.0;
+                        d.file = new.to_owned();
+                        d.quality = quality.to_owned();
+                        d.message.clear();
+                        fixed = true;
+                    }
+                });
+            }
+            if fixed {
+                let items = j.items();
+                let ok = items.iter().filter(|i| matches!(i.status().as_str(), "Done" | "Skipped")).count();
+                j.set(|d| d.report = format!("Checked: {ok} of {} songs OK", items.len()));
+                if !j.get().restored {
+                    self.write_playlist(&j, true);
+                }
+            }
+        }
+    }
+
     /// Every MP3 in the library folder: the ones this app downloaded, plus older ones (from their tags).
     pub fn upgrade_candidates(&self, mode: &str) -> Vec<String> {
         let root = self.output_dir();
         let mut mp3s = Vec::new();
+        self.adopt(extras::walk_audio(&root, &[".mp3"], &[]).into_iter());
         {
             let _g = self.store_lock.lock().unwrap();
-            let known: HashSet<String> = self.library.lock().unwrap().keys().cloned().collect();
-            for p in extras::walk_audio(&root, &[".mp3"], &[]) {
-                let key = p.to_string_lossy().into_owned();
-                if !known.contains(&key) {
-                    if let Some(b) = tags::basic(&p) {
-                        let title = if b.title.is_empty() { stem(&p) } else { b.title };
-                        let artists: Vec<String> = b.artist.split(',').map(|a| a.trim().to_owned()).filter(|a| !a.is_empty()).collect();
-                        let rec = json!({"artist": b.artist, "title": title, "album": b.album, "duration": b.duration,
-                                         "artists": artists, "source": "", "quality": describe(&p)});
-                        self.library_put(&key, rec);
-                    }
-                }
-            }
             let lib = self.library.lock().unwrap();
             for (p, rec) in lib.iter() {
                 if p.to_lowercase().ends_with(".mp3") && Path::new(p).exists() {
@@ -1026,11 +1150,11 @@ impl Engine {
     /// mode "flac": look for FLAC copies on Soulseek of every MP3. mode "mp3": look for real 320
     /// kbps MP3s of the YouTube and low-bitrate ones. Replaces the ones found.
     pub fn start_upgrade(self: &Arc<Self>, mode: &str, files: Option<Vec<String>>, name: Option<&str>) -> usize {
-        let mode = if mode == "mp3" { "mp3" } else { "flac" };
+        let mode = if matches!(mode, "mp3" | "repair") { mode } else { "flac" };
         let files = match files {
             None => self.upgrade_candidates(mode),
             Some(f) => {
-                self.upgrade_candidates(mode); // makes sure every MP3 has a library entry
+                self.adopt(f.iter().map(PathBuf::from)); // makes sure every song has a library entry
                 let lib = self.library.lock().unwrap();
                 f.into_iter().filter(|p| lib.contains_key(p)).collect()
             }
@@ -1052,7 +1176,7 @@ impl Engine {
         let lib = self.library_snapshot();
         for (n, p) in files.iter().enumerate() {
             let r = &lib[p];
-            let t = Track {
+            let mut t = Track {
                 artist: r["artist"].as_str().unwrap_or("").into(),
                 title: r["title"].as_str().unwrap_or("").into(),
                 album: r["album"].as_str().unwrap_or("").into(),
@@ -1064,7 +1188,15 @@ impl Engine {
                 uri: r["uri"].as_str().unwrap_or("").into(),
                 ..Default::default()
             };
+            if t.artist.to_lowercase().starts_with("various") {
+                // nobody shares songs under that name: the folder has the real artist
+                if let Some(a) = Path::new(p).parent().and_then(Path::parent).and_then(Path::file_name) {
+                    t.artist = a.to_string_lossy().into_owned();
+                    t.artists.clear();
+                }
+            }
             let it = Item::new(&job, t);
+
             it.set(|d| {
                 d.old_file = p.clone();
                 d.file = p.clone();
@@ -1076,8 +1208,12 @@ impl Engine {
         job.set(|d| d.ready = true);
         self.changed(false);
         self.log(format!(
-            "Upgrade: looking for {} versions of {} MP3(s).",
-            if mode == "flac" { "FLAC" } else { "320 kbps MP3" },
+            "Upgrade: looking for {} of {} song(s).",
+            match mode {
+                "flac" => "FLAC versions",
+                "mp3" => "320 kbps MP3s",
+                _ => "good copies",
+            },
             files.len()
         ));
         self.schedule();
@@ -1095,7 +1231,7 @@ impl Engine {
         if !Path::new(&old).exists() {
             it.set(|d| {
                 d.status = "Skipped".into();
-                d.message = "MP3 no longer there".into();
+                d.message = "File no longer there".into();
             });
             return Ok(());
         }
@@ -1108,7 +1244,7 @@ impl Engine {
         }
         let mode = job.get().upgrade_mode;
         let t = it.track();
-        let (got, _errors) = self.from_soulseek(it, &t, Some(&mode));
+        let (got, errors) = self.from_soulseek(it, &t, Some(&mode));
         if cancelled() || got.is_none() {
             if let Some(g) = &got {
                 let _ = std::fs::remove_file(g);
@@ -1119,9 +1255,11 @@ impl Engine {
                 d.message = if c {
                     "Skipped by you".into()
                 } else if mode == "flac" {
-                    "No FLAC found, kept the MP3".into()
+                    format!("No good FLAC found, kept the MP3 ({})", errors.join("; "))
+                } else if mode == "mp3" {
+                    format!("No real 320 kbps MP3 found, kept yours ({})", errors.join("; "))
                 } else {
-                    "No real 320 kbps MP3 found, kept yours".into()
+                    format!("No good copy found, kept yours ({})", errors.join("; "))
                 };
                 d.speed = 0.0;
                 d.eta = None;
@@ -1129,13 +1267,19 @@ impl Engine {
             });
             return Ok(());
         }
-        let got = got.unwrap();
+        let mut got = got.unwrap();
+        let pref = self.settings.str("quality_pref");
+        let convert = self.settings.bool("flac_to_mp3") && pref != "flac_first" && pref != "flac_only";
+        if mode == "repair" && convert && ext_lower(&got) == ".flac" && ext_lower(Path::new(&old)) != ".flac" {
+            got = self.flac_to_mp3(it, &got);
+        }
         if let Err(e) = tags::write_track(&got, &t, false) {
             self.log(format!("Upgrade tagging: {e}"));
         }
         if let Err(e) = art::add_cover(&got, &t, false) {
             self.log(format!("Upgrade tagging: {e}"));
         }
+        self.extras(&got, &t, Some(it), self.settings.bool("replaygain"), self.settings.bool("lyrics"));
         let old_path = PathBuf::from(&old);
         let new = old_path.with_extension(ext_lower(&got).trim_start_matches('.'));
         if normcase(&new) == normcase(&old_path) {
@@ -1168,6 +1312,7 @@ impl Engine {
             d.eta = None;
         });
         self.lib_words.lock().unwrap().1 = None;
+        self.relist(&old, &new_s, Some((&t, &quality)));
         self.log(format!("Upgrade: {} is now {quality} ({new_s}).", t.label()));
         Ok(())
     }
@@ -1301,9 +1446,9 @@ impl Engine {
                 d.size = 0;
                 d.speed = 0.0;
                 d.eta = None;
+                d.want_yt = true;
             });
-            self.submit(it.clone(), Stage::YouTube);
-            return Ok(());
+            return Ok(()); // picked up by schedule()
         }
         self.finish(it, got, errors)
     }
@@ -1634,16 +1779,46 @@ impl Engine {
             let out: Vec<Value> = groups
                 .iter()
                 .map(|g| {
+                    let best = tags::duration(&g[0]).unwrap_or(0.0);
                     json!(g
                         .iter()
-                        .map(|p| json!({"path": p, "size": std::fs::metadata(p).map(|m| m.len()).unwrap_or(0),
-                                         "quality": describe(p), "rel": relpath(p, &root)}))
+                        .enumerate()
+                        .map(|(n, p)| {
+                            let len = tags::duration(p).unwrap_or(0.0);
+                            // clearly another length may be another version: not for the automatic cleanup
+                            json!({"path": p, "size": std::fs::metadata(p).map(|m| m.len()).unwrap_or(0), "duration": len,
+                                   "quality": describe(p), "rel": relpath(p, &root), "extra": n > 0 && (len - best).abs() <= 5.0})
+                        })
                         .collect::<Vec<_>>())
                 })
                 .collect();
             e.log(format!("Duplicate finder: {} song(s) found more than once.", out.len()));
             Ok(json!({"groups": out}))
         })
+    }
+
+    /// Move duplicates to the Recycle Bin. Each entry is (file to remove, the copy that stays):
+    /// playlists and Downloads that used the removed file use the other copy from then on.
+    pub fn recycle_duplicates(&self, files: &[(String, Option<String>)]) -> Value {
+        let mut moved = Vec::new();
+        let mut errors = Vec::new();
+        for (path, keep) in files {
+            let keep = keep.as_deref().filter(|k| *k != path && Path::new(k).is_file());
+            match self.recycle(path) {
+                Ok(_) => {
+                    if let Some(k) = keep {
+                        self.repoint_playlists(path, k);
+                        self.relist(path, k, None);
+                    }
+                    let _g = self.store_lock.lock().unwrap();
+                    self.library_forget(path);
+                    moved.push(path.clone());
+                }
+                Err(e) => errors.push(format!("{path}: {e}")),
+            }
+        }
+        self.changed(false);
+        json!({"moved": moved, "errors": errors})
     }
 
     pub fn recycle(&self, path: &str) -> Result<bool, String> {
@@ -1787,8 +1962,7 @@ impl Engine {
 
     /// Replace the given songs with fresh copies from Soulseek (same place in library and playlists).
     pub fn redownload(self: &Arc<Self>, paths: Vec<String>) -> usize {
-        let mp3s = paths.into_iter().filter(|p| p.to_lowercase().ends_with(".mp3")).collect();
-        self.start_upgrade("mp3", Some(mp3s), Some("Re-download bad songs"))
+        self.start_upgrade("repair", Some(paths), Some("Re-download bad songs"))
     }
 
     pub fn discover(self: &Arc<Self>) -> bool {
@@ -1868,21 +2042,8 @@ impl Engine {
                 continue;
             }
             let ahead = s.i64("parallel_downloads").clamp(2, MAX_PARALLEL) as usize;
-            let mut waiting = Vec::new();
-            for j in self.jobs() {
-                let d = j.get();
-                if !d.started || d.cancelled || d.kind == "upgrade" {
-                    continue;
-                }
-                for i in j.items() {
-                    if waiting.len() >= ahead {
-                        break;
-                    }
-                    if i.set(|x| x.status == "Queued" && !x.cancelled) {
-                        waiting.push(i);
-                    }
-                }
-            }
+            let mut waiting = self.upcoming(Stage::Normal, ahead);
+            waiting.retain(|i| i.job.set(|d| d.kind != "upgrade"));
             let Some(todo) = waiting.into_iter().find(|i| i.set(|d| matches!(d.pre, Pre::None))) else { continue };
             todo.set(|d| {
                 d.pre = Pre::Claimed;
@@ -1920,8 +2081,11 @@ impl Engine {
         if !self.net_warned.swap(true, Ordering::Relaxed) {
             self.log("Can't reach the internet. Songs will wait for it to come back.");
         }
-        let end = Instant::now() + Duration::from_secs(600);
-        while Instant::now() < end && !cancelled() {
+        // counted in tries, so time asleep doesn't use it up
+        for _ in 0..60 {
+            if cancelled() {
+                break;
+            }
             if online() {
                 self.net_warned.store(false, Ordering::Relaxed);
                 return true;
@@ -1931,35 +2095,71 @@ impl Engine {
         false
     }
 
-    /// Search Soulseek and try the best users in turn. Returns (local file, errors).
+    /// Soulseek dropped in the middle of a song: wait a little for it to come back.
+    fn soulseek_back(&self, it: &Item, cancelled: &dyn Fn() -> bool) -> bool {
+        for _ in 0..45 {
+            if self.slsk.connected() {
+                return true;
+            }
+            if cancelled() || self.slsk.gone() || self.closing.load(Ordering::Relaxed) {
+                return false;
+            }
+            it.set(|d| {
+                d.message = "Reconnecting to Soulseek...".into();
+                d.speed = 0.0;
+                d.eta = None;
+            });
+            self.slsk.connect(false, true);
+            std::thread::sleep(Duration::from_secs(2));
+        }
+        self.slsk.connected()
+    }
+
+    /// Search Soulseek and try the best users in turn. Every file is checked before it's accepted:
+    /// a broken, cut-off or wrong one is thrown away and the next user is tried. A fake 320 is
+    /// also passed over; when nothing better turns up it's kept for a new download, but never
+    /// replaces a song you have (`want`). Returns (local file, errors).
     fn from_soulseek(&self, it: &Arc<Item>, t: &Track, want: Option<&str>) -> (Option<PathBuf>, Vec<String>) {
         let s = &self.settings;
         let job = &it.job;
         let cancelled = || job.cancelled() || it.set(|d| d.cancelled);
-        let mut errors = Vec::new();
-        let mut got = None;
+        self.hold(it);
         let pre = it.set(|d| {
             d.status = "Searching".into();
             d.message = "Searching Soulseek...".into();
             d.source = "Soulseek".into();
             std::mem::take(&mut d.pre)
         });
-        let searched = match pre {
+        let mut searched = match pre {
             Pre::Found(q, r, when) if when.elapsed() < Duration::from_secs(600) => Ok((q, (*r).clone())),
             _ => self.slsk.search(t),
         };
-        let (q, results) = match searched {
+        if searched.is_err() && self.soulseek_back(it, &cancelled) {
+            searched = self.slsk.search(t);
+        }
+        let (mut q, mut results) = match searched {
             Ok(x) => x,
             Err(e) => {
                 self.log(format!("Soulseek error for {}: {e}", t.label()));
                 return (None, vec![format!("Soulseek: {e}")]);
             }
         };
-        let mut cands = crate::soulseek::rank(t, &results, &s.str("quality_pref"), s.i64("slsk_min_mp3_kbps"));
-        match want {
-            Some("flac") => cands.retain(|c| c.ext == "flac"),
-            Some("mp3") => cands.retain(|c| c.ext == "mp3" && kbps(&c.quality) >= 310),
-            _ => {}
+        let pick = |results: &[SearchResult]| {
+            let mut cands = crate::soulseek::rank(t, results, &s.str("quality_pref"), s.i64("slsk_min_mp3_kbps"));
+            match want {
+                Some("flac") => cands.retain(|c| c.ext == "flac"),
+                Some("mp3") => cands.retain(|c| c.ext == "mp3" && kbps(&c.quality) >= 310),
+                Some("repair") => cands.retain(|c| c.ext == "flac" || kbps(&c.quality) >= 250),
+                _ => {}
+            }
+            cands
+        };
+        let mut cands = pick(&results);
+        if let (true, false, Some(full)) = (cands.is_empty(), cancelled(), crate::soulseek::full_query(t)) {
+            if let Ok((q2, more)) = self.slsk.search_for(full) {
+                (q, results) = (q2, more);
+                cands = pick(&results);
+            }
         }
         let files: usize = results.iter().map(|r| r.files.len()).sum();
         self.log(format!(
@@ -1974,28 +2174,66 @@ impl Engine {
         let max_users = s.i64("slsk_max_users").max(1) as usize;
         let mut tried: HashSet<String> = HashSet::new();
         let mut no_start = 0;
+        let mut got = None;
+        let mut fake: Option<(PathBuf, String)> = None;
+        let (mut fakes, mut broken) = (0, 0);
         for c in &cands {
+            self.hold(it);
             if cancelled() || tried.len() >= max_users {
                 break;
             }
             if !tried.insert(c.user.clone()) {
                 continue; // one attempt per user
             }
-            it.set(|d| {
-                d.status = "Downloading".into();
-                d.quality = c.quality.clone();
-                d.size = c.size;
-            });
             let others_left = cands.iter().any(|x| !tried.contains(&x.user)) && tried.len() < max_users;
             let report = |u: Update| it.apply(u);
             let paused = || self.is_paused(it);
-            match self.slsk.download(&c.user, &c.path, c.size, &report, &cancelled, others_left, &paused) {
-                Ok(p) => {
-                    let base = c.path.rsplit(['\\', '/']).next().unwrap_or(&c.path);
-                    self.log(format!("Soulseek: got {base} from {}.", c.user));
-                    got = Some(p);
-                    break;
+            let mut again = 2;
+            let res = loop {
+                it.set(|d| {
+                    d.status = "Downloading".into();
+                    d.quality = c.quality.clone();
+                    d.size = c.size;
+                });
+                let r = self.slsk.download(&c.user, &c.path, c.size, &report, &cancelled, others_left, &paused);
+                // the connection dropped (or the computer slept): not this user's fault
+                if r.is_err() && again > 0 && !cancelled() && !self.slsk.connected() && self.soulseek_back(it, &cancelled) {
+                    again -= 1;
+                    continue;
                 }
+                break r;
+            };
+            let base = c.path.rsplit(['\\', '/']).next().unwrap_or(&c.path);
+            match res {
+                Ok(p) => {
+                    it.set(|d| {
+                        d.message = "Checking the file...".into();
+                        d.speed = 0.0;
+                        d.eta = None;
+                    });
+                    let problems = self.problems(&p, t);
+                    if problems.is_empty() {
+                        self.log(format!("Soulseek: got {base} from {}.", c.user));
+                        got = Some(p);
+                        break;
+                    }
+                    self.log(format!("Soulseek: {base} from {} isn't good: {}. Trying next.", c.user, problems.join("; ")));
+                    if !problems.iter().all(|x| x.starts_with("fake ")) {
+                        broken += 1;
+                        let _ = std::fs::remove_file(&p);
+                        continue;
+                    }
+                    fakes += 1;
+                    if want.is_none() && fake.is_none() {
+                        fake = Some((p, c.quality.clone()));
+                    } else {
+                        let _ = std::fs::remove_file(&p);
+                    }
+                    if want.is_none() && fakes >= 3 {
+                        break; // probably an old recording with no high treble to find
+                    }
+                }
+                Err(_) if cancelled() => break,
                 Err(e) => {
                     self.log(format!("Soulseek: {} failed ({e}), trying next.", c.user));
                     if e.contains("didn't start") {
@@ -2008,10 +2246,57 @@ impl Engine {
                 }
             }
         }
+        if let Some((p, q)) = fake {
+            if got.is_some() || cancelled() {
+                let _ = std::fs::remove_file(&p);
+            } else {
+                self.log(format!("Soulseek: no better copy of {} found, using the one that came.", t.label()));
+                it.set(|d| d.quality = q);
+                got = Some(p);
+            }
+        }
+        let mut errors = Vec::new();
         if got.is_none() {
-            errors.push(if cands.is_empty() { "Soulseek: not found".into() } else { "Soulseek: no source worked".into() });
+            let bad = broken + fakes;
+            errors.push(if cands.is_empty() {
+                "Soulseek: not found".into()
+            } else if bad > 0 {
+                format!("Soulseek: only bad copies found ({bad} thrown away)")
+            } else {
+                "Soulseek: no source worked".into()
+            });
         }
         (got, errors)
+    }
+
+    /// What's wrong with a fresh download (empty = good): unreadable, cut off, silent, a fake
+    /// bitrate, or clearly longer than the song.
+    fn problems(&self, p: &Path, t: &Track) -> Vec<String> {
+        let mut out = libtools::check_file(p, &self.settings.ffmpeg_cmd(), t.duration);
+        if let (true, Some(len)) = (t.duration > 0.0, tags::duration(p)) {
+            if len > t.duration * 1.15 + 15.0 {
+                out.push(format!("another version ({len:.0} s instead of {:.0} s)", t.duration));
+            }
+        }
+        out
+    }
+
+    /// Keeps the computer awake while songs are downloading, and gets going again after it slept.
+    fn awake_loop(self: Arc<Self>) {
+        let mut awake = crate::awake::Awake::default();
+        let mut last = crate::now();
+        while !self.closing.load(Ordering::Relaxed) {
+            std::thread::sleep(Duration::from_secs(3));
+            let now = crate::now();
+            if now - last > 45.0 {
+                self.log("The computer was asleep. Carrying on with the downloads.");
+                self.slsk.woke();
+                self.schedule();
+            }
+            last = now;
+            let busy = self.running.lock().unwrap().iter().any(|(i, _)| !self.is_paused(i));
+            awake.set(busy && self.settings.bool("keep_awake"));
+        }
     }
 
     /// <library>/<Artist>/<Album or Singles>/<NN - >Title.ext. The album comes from the link, else
@@ -2080,13 +2365,12 @@ impl Engine {
     }
 
     pub fn shutdown(&self) {
+        self.closing.store(true, Ordering::Relaxed);
         self.journal.flush(self, true);
         for j in self.jobs() {
             j.set(|d| d.cancelled = true);
         }
         self.slsk.disconnect();
-        self.pool.shutdown();
-        self.yt_pool.shutdown();
         procs::kill_all();
     }
 }

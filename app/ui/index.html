@@ -63,9 +63,10 @@
 
   <div class="toolbar">
     <label for="url">Address</label>
-    <input id="url" type="text" placeholder="Paste Spotify or YouTube Music links (track, album or playlist). Several at once? Separate them with spaces." spellcheck="false">
+    <input id="url" type="text" placeholder="Paste Spotify, Apple Music, YouTube Music or Deezer links (track, album or playlist). Several at once? Separate them with spaces." spellcheck="false">
     <button id="go" class="default">Download</button>
     <button id="single-btn" onclick="toggleSingle()">Show as one list</button>
+    <button id="retry-failed" title="Try every failed song again" onclick="api('retry_failed').then(refresh)" hidden>Retry failed</button>
     <button id="pause-all" onclick="api('pause', null, !this.dataset.on).then(refresh)">Pause all</button>
   </div>
 
@@ -144,7 +145,8 @@
           <div class="row"><input type="checkbox" id="s-use_soulseek"><label for="s-use_soulseek">1. Soulseek</label></div>
           <div class="row"><input type="checkbox" id="s-use_youtube"><label for="s-use_youtube">2. YouTube, downloaded with aria2c</label></div>
           <div class="row"><label>Soulseek downloads at the same time</label><input id="s-parallel_downloads" type="number" min="1" max="8" class="num">
-            <label>YouTube downloads at the same time</label><input id="s-youtube_parallel" type="number" min="1" max="8" class="num"><span class="hint">(restart to apply)</span></div>
+            <label>YouTube downloads at the same time</label><input id="s-youtube_parallel" type="number" min="1" max="8" class="num"></div>
+          <div class="row"><input type="checkbox" id="s-keep_awake"><label for="s-keep_awake">Keep the computer awake while songs are downloading</label></div>
           <div class="row"><label for="s-youtube_mp3_kbps">YouTube songs saved as</label>
             <select id="s-youtube_mp3_kbps"><option value="auto">Match YouTube's quality (recommended, never upscaled)</option><option value="128">MP3 128 kbps (smallest)</option><option value="192">MP3 192 kbps</option>
               <option value="256">MP3 256 kbps</option><option value="320">MP3 320 kbps (bigger, no better)</option></select>
@@ -202,7 +204,7 @@
     <!-- PLAYLISTS -->
     <section id="tab-playlists" class="tab-pane" hidden>
       <div class="row"><label for="pl-url">Add playlist</label>
-        <input id="pl-url" type="text" class="grow" placeholder="Paste a Spotify, YouTube Music or Deezer playlist / album link">
+        <input id="pl-url" type="text" class="grow" placeholder="Paste a Spotify, Apple Music, YouTube Music or Deezer playlist / album link">
         <button class="default" onclick="addPlaylist()">Add &amp; download</button>
         <button onclick="mySpotify()">Refresh</button></div>
       <div id="my-spotify" class="grow" style="display:flex;flex-direction:column;min-height:0"></div>
