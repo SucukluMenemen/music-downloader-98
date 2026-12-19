@@ -205,6 +205,14 @@ pub fn plain(name: &str) -> String {
     plain_letters(&clean(name))
 }
 
+/// A path under Music as the iPod names it, in lower case, to compare the two.
+pub fn plain_path(rel: &str) -> String {
+    let (dir, file) = rel.rsplit_once('/').unwrap_or(("", rel));
+    let (name, ext) = file.rsplit_once('.').unwrap_or((file, ""));
+    let dirs: Vec<String> = dir.split('/').map(plain).collect();
+    format!("{}/{}.{ext}", dirs.join("/"), plain(name)).to_lowercase()
+}
+
 /// Path on the iPod, relative to its Music folder, with emoji removed from every part.
 fn ipod_rel(library: &Path, src: &Path) -> Result<PathBuf, String> {
     if !is_within(src, library) {
@@ -319,7 +327,7 @@ fn record(m: &mut Manifest, drive: &Path, dst: &Path, src: &Path, library: &Path
 // ------------------------------------------------------------------ duplicates
 /// (artist, title) guessed from <Music>/<Artist>/<Album>/<NN - >Title (n).ext, for spotting the
 /// same song under another name.
-fn song_words(path: &str) -> (String, String) {
+pub fn song_words(path: &str) -> (String, String) {
     static NUM: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\d{1,3}\s*-\s*").unwrap());
     static COPY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s*\(\d+\)$").unwrap());
     static NON: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[^\w]+").unwrap());
@@ -515,8 +523,24 @@ fn ipod_art(dst: &Path) {
     let _ = crate::art::for_ipod(dst);
 }
 
+/// The song with its small cover already in, on this computer: the iPod is slow, so each song is
+/// written to it once instead of being copied and then rewritten there.
+fn prepare(src: &Path) -> Option<PathBuf> {
+    let tmp = std::env::temp_dir().join(format!("md98-ipod-{}.{}", std::process::id(), src.extension()?.to_string_lossy()));
+    let time = std::fs::metadata(src).and_then(|m| m.modified()).ok()?;
+    let ok = std::fs::copy(src, &tmp).is_ok() && {
+        ipod_art(&tmp);
+        std::fs::File::options().write(true).open(&tmp).and_then(|f| f.set_modified(time)).is_ok()
+    };
+    if !ok {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    ok.then_some(tmp)
+}
+
 #[derive(Clone)]
 pub struct SyncOptions {
+
     pub delete_extra: bool,
     pub only_playlists: Option<Vec<String>>,
     pub loose: bool,
@@ -588,19 +612,25 @@ pub fn sync(
             log(format!("iPod sync: couldn't save the sync list: {e}"));
         }
     };
+    // the bar covers both steps: shrinking covers already there, then copying
+    let all_bytes: u64 = total + fix.iter().map(|(s, _)| size(s)).sum::<u64>();
+    let mut done_bytes = 0u64;
     if !fix.is_empty() {
         log(format!("iPod sync: making the covers of {} song(s) small enough for Rockbox.", fix.len()));
         progress("done", json!(0));
         progress("total", json!(fix.len()));
         progress("bytes", json!(0));
-        progress("bytes_total", json!(0));
-        progress("current", json!("Small covers"));
+        progress("bytes_total", json!(all_bytes));
+        progress("step", json!("covers"));
         for (i, (src, dst)) in fix.iter().enumerate() {
             if cancelled() {
                 break;
             }
+            progress("current", json!(stem(src)));
             ipod_art(dst);
             record(&mut manifest, &drive, dst, src, library);
+            done_bytes += size(src);
+            progress("bytes", json!(done_bytes));
             progress("done", json!(i + 1));
             if (i + 1) % 50 == 0 {
                 save(&manifest, 0);
@@ -612,11 +642,12 @@ pub fn sync(
     }
     progress("done", json!(0));
     progress("total", json!(need.len()));
-    progress("bytes", json!(0));
-    progress("bytes_total", json!(total));
+    progress("bytes", json!(done_bytes));
+    progress("bytes_total", json!(all_bytes));
+    progress("step", json!("copy"));
     progress("current", json!(""));
     let mut copied = 0usize;
-    let mut done_bytes = 0u64;
+    let mut copied_bytes = 0u64;
     let mut last_report = std::time::Instant::now();
     for (src, dst) in &need {
         if cancelled() {
@@ -633,11 +664,22 @@ pub fn sync(
                 progress("bytes", json!(done_bytes));
             }
         };
-        if !copy(src, dst, cancelled, &mut on_bytes)? {
+        let ready = prepare(src);
+        let res = copy(ready.as_deref().unwrap_or(src), dst, cancelled, &mut on_bytes);
+        match &ready {
+            Some(tmp) => {
+                let _ = std::fs::remove_file(tmp);
+            }
+            None if matches!(res, Ok(true)) => ipod_art(dst),
+            None => {}
+        }
+        if !res.map_err(|e| format!("{} ({e})", stem(src)))? {
             break;
         }
+        copied_bytes += size(src);
+        done_bytes = all_bytes - total + copied_bytes; // the prepared copy is a little smaller
         progress("bytes", json!(done_bytes));
-        ipod_art(dst);
+        progress("copied_bytes", json!(copied_bytes));
         record(&mut manifest, &drive, dst, src, library);
         if copied % 25 == 0 {
             save(&manifest, manifest.art);
@@ -649,6 +691,7 @@ pub fn sync(
         copied += 1;
         progress("done", json!(copied));
     }
+    progress("step", json!("finish"));
     let mut deleted = 0usize;
     if !cancelled() {
         // Songs on the iPod that aren't in this sync: always remove our own old copies (renamed or

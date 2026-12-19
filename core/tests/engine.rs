@@ -177,3 +177,72 @@ fn duplicates_keep_the_plain_name_and_the_album() {
     assert_eq!(names, ["Light/Dusk.mp3", "Singles/Dusk.mp3", "Light/Dusk (3).mp3", "Light/Dusk (2).mp3"]);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A Rockbox database (index and file names) with [(path, plays, rating, deleted)].
+fn rockbox_db(dir: &std::path::Path, songs: &[(&str, i32, i32, bool)]) {
+    std::fs::create_dir_all(dir).unwrap();
+    let (mut idx, mut names) = (Vec::new(), Vec::new());
+    let int = |out: &mut Vec<u8>, n: i32| out.extend_from_slice(&n.to_le_bytes());
+    for n in [0x54434810, songs.len() as i32 * 96, songs.len() as i32, 99, 1, 0] {
+        int(&mut idx, n);
+    }
+    for n in [0x54434810, 0, songs.len() as i32] {
+        int(&mut names, n);
+    }
+    for (i, (path, plays, rating, deleted)) in songs.iter().enumerate() {
+        for tag in 0..23 {
+            int(&mut idx, match tag { 4 => names.len() as i32, 15 => *plays, 16 => *rating, _ => 7 });
+        }
+        int(&mut idx, *deleted as i32);
+        int(&mut names, path.len() as i32 + 1);
+        int(&mut names, i as i32);
+        names.extend_from_slice(path.as_bytes());
+        names.push(0);
+    }
+    std::fs::write(dir.join("database_idx.tcd"), idx).unwrap();
+    std::fs::write(dir.join("database_4.tcd"), names).unwrap();
+}
+
+#[test]
+fn ipod_plays_and_ratings_reach_the_library() {
+    let dir = folder("ipod");
+    let e = start(&dir);
+    let music = dir.join("Music");
+    let tag = |t: &'static [u8]| [(b"TIT2", t), (b"TPE1", &b"\0x"[..])];
+    mp3(&music.join("Şebnem Ferah/Kelebek/Sigara.mp3"), &tag(b"\0Sigara"), 200);
+    mp3(&music.join("Mira/Light/Dusk.mp3"), &tag(b"\0Dusk"), 200);
+    mp3(&music.join("Mira/Light/Dawn.mp3"), &tag(b"\0Dawn"), 200);
+    let pod = dir.join("pod");
+    let rb = pod.join(".rockbox");
+    rockbox_db(&rb, &[
+        ("/<HDD0>/Music/Sebnem Ferah/Kelebek/Sigara.mp3", 5, 9, false),
+        ("/Music/Mira/Old name/Dusk.mp3", 2, 0, false),
+        ("/Music/Mira/Light/Dawn.mp3", 50, 10, true),
+    ]);
+    std::fs::write(rb.join("playback.log"), "# log\n1734536354:200000:210000:/<HDD0>/Music/Sebnem Ferah/Kelebek/Sigara.mp3\n1734536355:1000:210000:/Music/Mira/Light/Dawn.mp3\n").unwrap();
+    std::fs::write(rb.join("database_changelog.txt"), "## Changelog version 1\nartist=\"Mira\" filename=\"/<HDD0>/Music/Dawn.mp3\" playcount=\"3\" rating=\"6\" lastplayed=\"12\" \n").unwrap();
+    let import = || md98_core::libtools::import_plays(&e.store, &pod).unwrap();
+    import();
+    let song = |title: &str| {
+        let c = api::call(&e, "music_catalog", &[]).unwrap();
+        c["tracks"].as_array().unwrap().iter().find(|t| t["title"] == json!(title)).cloned().unwrap()
+    };
+    let got = |title: &str| { let t = song(title); (t["plays"].as_i64().unwrap(), t["rating"].as_i64().unwrap()) };
+    assert_eq!(got("Sigara"), (5, 9), "plain letters on the iPod");
+    assert_eq!(got("Dusk"), (2, 0), "another folder on the iPod");
+    assert_eq!(got("Dawn"), (3, 6), "the export file, and not the removed entry");
+    assert_eq!(song("Dusk")["quality"], json!("MP3 128k"));
+    assert_eq!(import(), 0, "nothing is counted twice");
+    // a rating chosen here stays until the iPod's changes
+    let id = song("Sigara")["id"].clone();
+    assert_eq!(api::call(&e, "song_mark", &[id.clone(), json!("rate:4")]).unwrap(), json!(4));
+    assert!(api::call(&e, "song_mark", &[id.clone(), json!("rate:11")]).is_err());
+    api::call(&e, "song_mark", &[id, json!("played")]).unwrap();
+    import();
+    assert_eq!(got("Sigara"), (6, 4));
+    rockbox_db(&rb, &[("/Music/Sebnem Ferah/Kelebek/Sigara.mp3", 6, 8, false)]);
+    import();
+    assert_eq!(got("Sigara"), (7, 8));
+    e.shutdown();
+    let _ = std::fs::remove_dir_all(&dir);
+}

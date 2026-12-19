@@ -23,8 +23,51 @@ fn music_key(p: &str) -> Option<String> {
     RE.captures(&p.replace('\\', "/")).map(|c| c[1].to_owned())
 }
 
-/// Read play counts and ratings from the iPod. Two sources Rockbox can write:
+/// What Rockbox's own database knows about each song: (path, play count, rating 0-10). The index
+/// is a table of numbers, the paths are in another file. Anything unexpected gives an empty list.
+/// (Rockbox apps/tagcache.c: master_header, index_entry, tagfile_entry.)
+fn rockbox_database(dir: &Path) -> Vec<(String, i64, i64)> {
+    const TAGS: usize = 23;
+    const ENTRY: usize = (TAGS + 1) * 4; // the numbers, then flags
+    const FILENAME: usize = 4;
+    const PLAYCOUNT: usize = 15;
+    const RATING: usize = 16;
+    let (Ok(idx), Ok(names)) = (std::fs::read(dir.join("database_idx.tcd")), std::fs::read(dir.join("database_4.tcd"))) else { return Vec::new() };
+    if idx.len() < 24 {
+        return Vec::new();
+    }
+    let first: [u8; 4] = idx[..4].try_into().unwrap();
+    let big = match (u32::from_le_bytes(first) >> 8, u32::from_be_bytes(first) >> 8) {
+        (0x544348, _) => false,
+        (_, 0x544348) => true,
+        _ => return Vec::new(),
+    };
+    let int = |b: &[u8], at: usize| -> Option<i64> {
+        let x: [u8; 4] = b.get(at..at.checked_add(4)?)?.try_into().ok()?;
+        Some(if big { i32::from_be_bytes(x) } else { i32::from_le_bytes(x) } as i64)
+    };
+    let count = int(&idx, 8).unwrap_or(0).max(0) as usize;
+    if count.checked_mul(ENTRY).and_then(|n| n.checked_add(24)) != Some(idx.len()) {
+        return Vec::new(); // another version of the database
+    }
+    (0..count)
+        .filter_map(|n| {
+            let at = 24 + n * ENTRY;
+            if int(&idx, at + TAGS * 4)? & 1 != 0 {
+                return None; // removed from the iPod
+            }
+            let seek = usize::try_from(int(&idx, at + FILENAME * 4)?).ok()?;
+            let text = names.get(seek.checked_add(8)?..)?;
+            let path = String::from_utf8_lossy(&text[..text.iter().position(|b| *b == 0)?]).into_owned();
+            Some((path, int(&idx, at + PLAYCOUNT * 4)?, int(&idx, at + RATING * 4)?.clamp(0, 10)))
+        })
+        .filter(|(_, plays, _)| (0..1_000_000).contains(plays))
+        .collect()
+}
+
+/// Read play counts and ratings from the iPod. Three sources Rockbox can write:
 ///   .rockbox/playback.log            one line per play (Settings > Playback > Logging)
+///   .rockbox/database_*.tcd          its database (Settings > General > Database)
 ///   .rockbox/database_changelog.txt  play counts and ratings (Database > Export Modifications)
 /// Only the new part of playback.log is read each time. Returns how many plays were added.
 pub fn import_plays(store: &Store, drive: &Path) -> Result<u64, String> {
@@ -67,7 +110,7 @@ pub fn import_plays(store: &Store, drive: &Path) -> Result<u64, String> {
     }
     let changelog = drive.join(".rockbox").join("database_changelog.txt");
     if let Ok(text) = std::fs::read(&changelog) {
-        static FIELD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(\w+)\s+"((?:[^"\\]|\\.)*)""#).unwrap());
+        static FIELD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(\w+)\s*[= ]\s*"((?:[^"\\]|\\.)*)""#).unwrap());
         for line in String::from_utf8_lossy(&text).lines() {
             let fields: HashMap<&str, &str> = FIELD.captures_iter(line).map(|c| (c.get(1).unwrap().as_str(), c.get(2).unwrap().as_str())).collect();
             let Some(k) = music_key(fields.get("filename").copied().unwrap_or("")) else { continue };
@@ -81,12 +124,20 @@ pub fn import_plays(store: &Store, drive: &Path) -> Result<u64, String> {
             if let Some(r) = fields.get("rating").and_then(|v| v.parse().ok()) {
                 s.2 = Some(r);
             }
-            if let Some(lp) = fields.get("lastplayed").and_then(|v| v.parse::<i64>().ok()) {
-                if lp > s.1 {
-                    s.1 = lp;
-                }
-            }
+            // its "lastplayed" is a running number, not a time
         }
+    }
+    for (path, plays, rating) in rockbox_database(&drive.join(".rockbox")) {
+        let Some(k) = music_key(&path) else { continue };
+        if plays == 0 && rating == 0 && !songs.contains_key(&k) {
+            continue;
+        }
+        let s = songs.entry(k).or_insert((0, 0, None));
+        if plays > s.0 {
+            added += (plays - s.0) as u64;
+            s.0 = plays;
+        }
+        s.2 = Some(rating);
     }
     store
         .transaction(|tx| {
@@ -100,10 +151,11 @@ pub fn import_plays(store: &Store, drive: &Path) -> Result<u64, String> {
     Ok(added)
 }
 
-fn plays(store: &Store) -> HashMap<String, (i64, Option<i64>)> {
-    let conn = store.conn();
-    let mut stmt = conn.prepare("SELECT song, plays, rating FROM ipod_plays").unwrap();
-    stmt.query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?)))).unwrap().flatten().collect()
+/// Plays (here and on the iPod) and rating of every song, by its path in the library.
+fn plays(engine: &Engine, songs: &[Song]) -> HashMap<String, (i64, i64)> {
+    let ids: Vec<(String, String)> = songs.iter().map(|s| (crate::listening::song_id(Path::new(&s.rel)), s.rel.clone())).collect();
+    let heard = engine.listening.heard(&ids);
+    ids.into_iter().filter_map(|(id, rel)| heard.get(&id).map(|h| (rel, (h.plays, h.rating)))).collect()
 }
 
 struct Song {
@@ -153,7 +205,7 @@ fn title_case(s: &str) -> String {
 /// Recently added, Never played, Most played, Top rated, decades and genres: (name, songs).
 pub fn smart_playlists(engine: &Engine) -> Vec<(String, Vec<PathBuf>)> {
     let songs = scan(&engine.output_dir());
-    let plays = plays(&engine.store);
+    let plays = plays(engine, &songs);
     let now = crate::now();
     let count = |s: &Song| plays.get(&s.rel).map(|p| p.0).unwrap_or(0);
     let mut lists: Vec<(String, Vec<&Song>)> = Vec::new();
@@ -166,10 +218,10 @@ pub fn smart_playlists(engine: &Engine) -> Vec<(String, Vec<PathBuf>)> {
         played.sort_by_key(|s| std::cmp::Reverse(count(s)));
         played.truncate(100);
         lists.push(("Most played".into(), played));
-        let rated: Vec<&Song> = songs.iter().filter(|s| plays.get(&s.rel).and_then(|p| p.1).unwrap_or(0) >= 8).collect();
-        if !rated.is_empty() {
-            lists.push(("Top rated".into(), rated));
-        }
+    }
+    let rated: Vec<&Song> = songs.iter().filter(|s| plays.get(&s.rel).is_some_and(|p| p.1 >= 8)).collect();
+    if !rated.is_empty() {
+        lists.push(("Top rated".into(), rated));
     }
     let mut decades: Vec<(String, Vec<&Song>)> = Vec::new();
     let mut genres: Vec<(String, Vec<&Song>)> = Vec::new();
@@ -336,7 +388,7 @@ pub fn new_releases(store: &Store, artists: &[String]) -> Result<Vec<(String, St
 /// Artists you don't have yet, related to the ones you listen to most, each with top songs.
 pub fn discover(engine: &Engine) -> Result<Value, String> {
     let songs = scan(&engine.output_dir());
-    let plays = plays(&engine.store);
+    let plays = plays(engine, &songs);
     let mut weight: Vec<(String, i64)> = Vec::new();
     for s in &songs {
         let a = if s.basic.artist.is_empty() { s.rel.split('/').next().unwrap_or("").to_owned() } else { s.basic.artist.clone() };

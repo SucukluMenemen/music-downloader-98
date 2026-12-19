@@ -72,6 +72,19 @@ const library = (() => {
     return pending;
   }
 
+  // "MP3 320k" and "MP3 317k" are both MP3 320: the nearest usual bitrate
+  function qualityName(t) {
+    const [kind] = t.quality.split(" "), kbps = Number((t.quality.match(/(\d+)k\b/) || [])[1]);
+    if (!kbps || /kHz|^(FLAC|WAVE|AIFF|APE|WavPack)/.test(t.quality)) return kind;
+    return kind + " " + [320,256,224,192,160,128,96,64].reduce((a,b) => Math.abs(b - kbps) < Math.abs(a - kbps) ? b : a);
+  }
+  function qualities(list) {
+    const n = new Map();
+    for (const t of list) { const q = qualityName(t); n.set(q, (n.get(q) || 0) + 1); }
+    const rank = q => q.includes(" ") ? Number(q.split(" ")[1]) : 1000;
+    return [...n].sort((a,b) => rank(b[0]) - rank(a[0]) || b[1] - a[1]).map(([q,c]) => `${esc(q)}: <b>${c}</b>`).join(" · ");
+  }
+
   function go(view, group = "") {
     section = view;
     detail = group;
@@ -112,6 +125,7 @@ const library = (() => {
       added: (a,b) => b.added - a.added || byName(a,b),
       plays: (a,b) => b.plays - a.plays || byName(a,b),
       last: (a,b) => b.last - a.last || byName(a,b),
+      rating: (a,b) => b.rating - a.rating || byName(a,b),
       starred: (a,b) => b.starred - a.starred || byName(a,b),
       length: (a,b) => b.length - a.length || byName(a,b),
     };
@@ -130,12 +144,13 @@ const library = (() => {
     const title = group?.name || views[section][1];
     const missing = group ? (group.missing || group.tracks.length - group.length) : 0;
     $("listen-title").innerHTML = `${group ? button("back","back", "Back to " + views[section][1]) + artwork(group) : ""}
-      <div class="p-truncate"><h1 title="${esc(title)}">${esc(title)}</h1><div>${esc(group?.subtitle ? group.subtitle + " · " : "")}${summary}${missing ? " · " + missing + " unavailable" : ""}</div></div>`;
+      <div class="p-truncate"><h1 title="${esc(title)}">${esc(title)}</h1><div>${esc(group?.subtitle ? group.subtitle + " · " : "")}${summary}${missing ? " · " + missing + " unavailable" : ""}</div>
+      ${visible.length ? `<div class="p-quality" title="Songs of each quality (kbps)">${qualities(visible)}</div>` : ""}</div>`;
     search.placeholder = group ? "Search in this selection" : cards ? "Search " + section : "Search songs, artists, albums";
     const choices = {title:cards ? "Name A–Z" : "Title A–Z", added:"Newest added", plays:"Most played"};
     if (cards) choices.length = "Most songs";
     else {
-      Object.assign(choices, {artist:"Artist A–Z", album:"Album A–Z", last:"Recently played"});
+      Object.assign(choices, {artist:"Artist A–Z", album:"Album A–Z", last:"Recently played", rating:"Highest rated"});
       if (section === "stars") choices.starred = "Recently starred";
       if (section === "playlists") choices.original = "Playlist order";
       if (section === "albums") choices.number = "Track number";
@@ -153,7 +168,7 @@ const library = (() => {
     content.className = cards ? "p-cards p-" + section : "p-songs";
     timer.disconnect();
     content.innerHTML = !rows.length ? empty(query) : cards ? "" : `<div class="p-row p-columns">
-      <span></span><span>Song</span><span class="p-album">Album</span><span class="p-plays">Plays</span><span>Time</span><span></span><span></span></div>`;
+      <span></span><span>Song</span><span class="p-album">Album</span><span class="p-plays">Plays</span><span>Time</span><span class="p-rate">Rating</span><span></span><span></span></div>`;
     rendered = 0;
     appendRows(reset ? 80 : Math.max(80, Math.ceil(scroll / 44) + 60));
     content.scrollTop = scroll;
@@ -181,6 +196,18 @@ const library = (() => {
     return button("star","star",(t.starred ? "Unstar " : "Star ") + t.title,{id:t.id, pressed:!!t.starred, size:17});
   }
 
+  function rate(t) {
+    const text = t.rating ? t.rating + " out of 10" : "not rated";
+    return `<button class="p-rate" data-do="rate" data-id="${t.id}" title="Rating: ${text}. Click to change" aria-label="Rating of ${esc(t.title)}: ${text}">${t.rating || "–"}</button>`;
+  }
+  function rateMenu(trigger, t, event) {
+    showMenu(trigger, [10,9,8,7,6,5,4,3,2,1,0].map(n => ["star", (n ? n + " / 10" : "No rating") + (n === t.rating ? " ✓" : ""), async () => {
+      t.rating = await api("song_mark", t.id, "rate:" + n);
+      content.querySelectorAll(`[data-do="rate"][data-id="${t.id}"]`).forEach(b => {b.outerHTML = rate(t);});
+      if (sort === "rating") render(false);
+    }]), event);
+  }
+
   function songRow(t, n) {
     const playing = listener.current() === t.id;
     const artist = t.artists[0];
@@ -190,7 +217,7 @@ const library = (() => {
       <div class="p-truncate">${b(t.title,"play",t.id,"p-name")}${b(t.artist || artist,"artist",artist,"p-by")}</div>
       ${t.album ? b(t.album,"album",albumKey(t),"p-album") : '<span class="p-album">—</span>'}
       <span class="p-plays">${esc(t.plays || "–")}</span><span>${t.duration ? clock(t.duration) : "–"}</span>
-      ${star(t)}${button("more","more","More for " + t.title,{id:t.id})}</div>`;
+      ${rate(t)}${star(t)}${button("more","more","More for " + t.title,{id:t.id})}</div>`;
   }
 
   function appendRows(amount = 80) {
@@ -353,7 +380,7 @@ const library = (() => {
   async function played(t) {
     try {
       const value = await api("song_mark", t.id, "played");
-      t.plays = value.count;
+      t.plays++;
       t.last = value.last;
       content.querySelectorAll(`[data-song="${t.id}"] .p-plays`).forEach(cell => {cell.textContent = t.plays;});
       for (const map of Object.values(groups)) {
@@ -391,6 +418,7 @@ const library = (() => {
         break;
       case "play-all": listener.start(selectedIds(),0,false); break;
       case "shuffle-all": listener.start(selectedIds(),null,true); break;
+      case "rate": rateMenu(b,tracks.get(id)); break;
       case "star": starTrack(tracks.get(id)); break;
       case "more": songMenu(b,tracks.get(id)); break;
       case "artist": go("artists",id); break;

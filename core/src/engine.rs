@@ -1908,8 +1908,8 @@ impl Engine {
             };
             let prog = |k: &str, v: Value| e.tool_set(k, v);
             let (c, k, del) = crate::ipod::sync(&root, &root.join("Playlists"), &d, &|m| e.log(m), &prog, &|| e.tool_cancelled(), &opts)?;
-            e.log(format!("iPod sync done ({}): {c} copied, {k} already there{}", d.display(), if del > 0 { format!(", {del} removed.") } else { ".".into() }));
-            let bytes = e.tool.lock().unwrap().get("bytes").cloned().unwrap_or(json!(0));
+            e.log(format!("iPod sync {} ({}): {c} copied, {k} already there{}", if e.tool_cancelled() { "stopped" } else { "done" }, d.display(), if del > 0 { format!(", {del} removed.") } else { ".".into() }));
+            let bytes = e.tool.lock().unwrap().get("copied_bytes").cloned().unwrap_or(json!(0));
             Ok(json!({"copied": c, "kept": k, "deleted": del, "drive": d, "cancelled": e.tool_cancelled(),
                       "seconds": started.elapsed().as_secs(), "bytes": bytes}))
         })))

@@ -189,14 +189,17 @@ impl<'a> TagCache<'a> {
         self.seen.insert(key.clone());
         if let Some((m, s, tags)) = self.rows.get(&key) {
             if *m == f.mtime_ns && *s == f.size as i64 {
-                if let Ok(v) = serde_json::from_str(tags) {
-                    return v;
+                if let Ok(v) = serde_json::from_str::<Value>(tags) {
+                    // tags saved before the quality was kept are read once more
+                    if v.get("quality").is_some() || v.as_object().is_some_and(|o| o.is_empty()) {
+                        return v;
+                    }
                 }
             }
         }
         let meta = match tags::basic(&f.path) {
             Some(b) => json!({"artist": b.artist, "title": b.title, "album": b.album, "albumartist": b.albumartist,
-                              "tracknumber": b.tracknumber, "discnumber": b.discnumber, "duration": b.duration}),
+                              "tracknumber": b.tracknumber, "discnumber": b.discnumber, "duration": b.duration, "quality": tags::describe(&f.path)}),
             None => json!({}),
         };
         // Unreadable files are remembered too (as {}), so they do not slow every scan.
@@ -271,7 +274,16 @@ pub fn valid_session(s: &Value) -> bool {
     (0.0..=1.0).contains(&vol) && (0.0..=604800.0).contains(&pos)
 }
 
+/// How often and when a song was last played, and its rating (0 = none, up to 10 like Rockbox).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Heard {
+    pub plays: i64,
+    pub last: f64,
+    pub rating: i64,
+}
+
 pub struct Listening {
+    ipod_ratings: Mutex<HashMap<String, i64>>,
     store: Arc<Store>,
     pub paths: Mutex<HashMap<String, PathBuf>>,
     scan: Mutex<()>,
@@ -280,7 +292,7 @@ pub struct Listening {
 
 impl Listening {
     pub fn new(store: Arc<Store>) -> Self {
-        Listening { store, paths: Mutex::new(HashMap::new()), scan: Mutex::new(()), covers: Mutex::new(VecDeque::new()) }
+        Listening { ipod_ratings: Mutex::new(HashMap::new()), store, paths: Mutex::new(HashMap::new()), scan: Mutex::new(()), covers: Mutex::new(VecDeque::new()) }
     }
 
     pub fn has_queue(&self) -> bool {
@@ -339,7 +351,10 @@ impl Listening {
             };
             let disc = if meta["disc_no"].as_i64().unwrap_or(0) != 0 { number(&meta["disc_no"]) } else { number(&meta["discnumber"]) };
             let added = meta["added"].as_f64().filter(|a| *a > 0.0).unwrap_or(f.added);
-            let quality = Some(str_of(&meta, "quality")).filter(|q| !q.is_empty()).unwrap_or_else(|| ext.trim_start_matches('.').to_uppercase());
+            let quality = Some(str_of(&meta, "quality"))
+                .filter(|q| !q.is_empty())
+                .or_else(|| f.meta.as_ref().map(|_| str_of(&cache.get(&f), "quality")).filter(|q| !q.is_empty()))
+                .unwrap_or_else(|| ext.trim_start_matches('.').to_uppercase());
             paths.insert(key.clone(), f.path.clone());
             tracks.push(json!({
                 "id": key, "title": Some(str_of(&meta, "title")).filter(|t| !t.is_empty()).unwrap_or(file_stem),
@@ -358,13 +373,16 @@ impl Listening {
             })
             .collect();
         let stars = self.stars();
-        let plays = self.plays();
+        let mut songs: Vec<(String, String)> = paths.iter().map(|(k, p)| (k.clone(), crate::paths::rel(p, root).to_string_lossy().replace('\\', "/"))).collect();
+        songs.sort_by(|a, b| a.1.cmp(&b.1));
+        let heard = self.heard(&songs);
         for t in tracks.iter_mut() {
             let id = t["id"].as_str().unwrap_or("").to_owned();
-            let (count, last) = plays.get(&id).copied().unwrap_or((0, 0.0));
             t["starred"] = json!(stars.get(&id).copied().unwrap_or(0.0));
-            t["plays"] = json!(count);
-            t["last"] = json!(last);
+            let h = heard.get(&id).copied().unwrap_or_default();
+            t["plays"] = json!(h.plays);
+            t["last"] = json!(h.last);
+            t["rating"] = json!(h.rating);
         }
         *self.paths.lock().unwrap() = paths;
         json!({"tracks": tracks, "playlists": playlists, "mixes": self.mixes(), "session": self.session(), "readOnly": false})
@@ -382,7 +400,70 @@ impl Listening {
         stmt.query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?)))).unwrap().flatten().collect()
     }
 
+    /// Plays and rating of each song [(id, path in the library)], here and on the iPod together. A
+    /// rating set here stays until it's changed on the iPod; then the iPod's counts.
+    pub fn heard(&self, songs: &[(String, String)]) -> HashMap<String, Heard> {
+        let mut out = self.ipod_plays(songs);
+        *self.ipod_ratings.lock().unwrap() = out.iter().map(|(k, h)| (k.clone(), h.rating)).collect();
+        for (id, (count, last)) in self.plays() {
+            let h = out.entry(id).or_default();
+            h.plays += count;
+            h.last = h.last.max(last);
+        }
+        let conn = self.store.conn();
+        let mut stmt = conn.prepare("SELECT song, rating, ipod FROM ratings").unwrap();
+        let rows: Vec<(String, i64, i64)> = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap().flatten().collect();
+        for (id, rating, seen) in rows {
+            let h = out.entry(id).or_default();
+            if h.rating == seen {
+                h.rating = rating;
+            }
+        }
+        out
+    }
+
+    /// Plays and rating on the iPod for each song of the library [(id, path in the library)]. The iPod's names
+    /// have plain letters and no symbols, and older syncs used other folders: after the exact path,
+    /// a song is found by artist and title, and a file that had no artist folder by its title alone
+    /// when only one song has it.
+    fn ipod_plays(&self, songs: &[(String, String)]) -> HashMap<String, Heard> {
+        let conn = self.store.conn();
+        let mut stmt = conn.prepare("SELECT song, plays, last, COALESCE(rating, 0) FROM ipod_plays WHERE plays > 0 OR rating > 0").unwrap();
+        let rows: Vec<(String, i64, i64, i64)> = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).unwrap().flatten().collect();
+        if rows.is_empty() {
+            return HashMap::new();
+        }
+        let mut exact: HashMap<String, &String> = HashMap::new();
+        let mut words: HashMap<(String, String), &String> = HashMap::new();
+        let mut titles: HashMap<String, Vec<String>> = HashMap::new();
+        for (id, rel) in songs {
+            exact.entry(crate::ipod::plain_path(rel)).or_insert(id);
+            let (artist, title) = crate::ipod::song_words(rel);
+            words.entry((artist.clone(), title.clone())).or_insert(id);
+            let by = titles.entry(title).or_default();
+            if !by.contains(&artist) {
+                by.push(artist);
+            }
+        }
+        let mut out: HashMap<String, Heard> = HashMap::new();
+        for (path, count, last, rating) in rows {
+            let (artist, title) = crate::ipod::song_words(&path);
+            let id = exact.get(&crate::ipod::plain_path(&path)).or_else(|| words.get(&(artist.clone(), title.clone()))).or_else(|| match titles.get(&title) {
+                Some(a) if artist.is_empty() && a.len() == 1 => words.get(&(a[0].clone(), title.clone())),
+                _ => None,
+            });
+            if let Some(id) = id {
+                let h = out.entry((*id).clone()).or_default();
+                h.plays += count;
+                h.last = h.last.max(last as f64);
+                h.rating = h.rating.max(rating);
+            }
+        }
+        out
+    }
+
     pub fn mixes(&self) -> Vec<Value> {
+
         let conn = self.store.conn();
         let mut stmt = conn.prepare("SELECT id, name, tracks, added FROM mixes ORDER BY pos").unwrap();
         stmt.query_map([], |r| {
@@ -430,6 +511,12 @@ impl Listening {
         }
         let now = crate::now();
         let conn = self.store.conn();
+        if let Some(n) = action.strip_prefix("rate:") {
+            let n: i64 = n.parse().ok().filter(|n| (0..=10).contains(n)).ok_or("Choose a rating from 0 to 10.")?;
+            let seen = self.ipod_ratings.lock().unwrap().get(key).copied().unwrap_or(0);
+            conn.execute("INSERT OR REPLACE INTO ratings (song, rating, ipod) VALUES (?, ?, ?)", params![key, n, seen]).map_err(|e| e.to_string())?;
+            return Ok(json!(n));
+        }
         match action {
             "played" => {
                 conn.execute(

@@ -506,18 +506,25 @@ function ipodWatch() {
   $("ipod-cancel").disabled = false; $("ipod-cancel").textContent = "Cancel";
   $("ipod-bar").style.width = "0%";
   $("ipod-now").textContent = "Checking which songs need copying...";
+  let samples = [], step = "";
   toolTimer = setInterval(async () => {
     const t = await api("tool_status");
     if (!t) return;
     if (t.running) {
-      const el = Date.now() / 1000 - (t.started || Date.now() / 1000);
-      const speed = el > 1 ? t.bytes / el : 0;
+      // speed over the last minute: the two steps don't run equally fast
+      const now = Date.now() / 1000;
+      if (t.step !== step) { step = t.step; samples = []; }
+      samples.push([now, t.bytes]);
+      while (samples.length > 2 && now - samples[0][0] > 60) samples.shift();
+      const el = now - samples[0][0];
+      const speed = el > 5 ? (t.bytes - samples[0][1]) / el : 0;
       const left = speed && t.bytes_total ? (t.bytes_total - t.bytes) / speed : 0;
       if (t.bytes_total) {
         $("ipod-bar").style.width = Math.round((100 * t.bytes) / t.bytes_total) + "%";
-        $("ipod-state").textContent = `Syncing: song ${Math.min(t.done + 1, t.total)} of ${t.total}`;
+        $("ipod-state").textContent = t.step === "finish" ? "Finishing: playlists and old copies..."
+          : `${t.step === "covers" ? "Step 1 of 2, making covers smaller" : "Copying"}: song ${Math.min(t.done + 1, t.total)} of ${t.total}`;
         $("ipod-now").textContent = `${t.current || ""}  |  ${gb(t.bytes)} of ${gb(t.bytes_total)}` +
-          (speed ? `  |  ${gb(speed)}/s  |  ${mmss(left)} left` : "");
+          (t.step === "finish" ? "" : speed ? `  |  ${gb(speed)}/s  |  about ${mmss(left)} left` : "  |  working out the time left...");
       } else if (t.total === 0 && t.bytes_total === 0 && t.started) {
         $("ipod-now").textContent = "Writing playlists...";
       }
