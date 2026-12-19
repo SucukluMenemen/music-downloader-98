@@ -1,5 +1,0 @@
-[
-  {"name":"ffmpeg","version":"7.1.1","url":"https://github.com/GyanD/codexffmpeg/releases/download/7.1.1/ffmpeg-7.1.1-full_build.zip","sha256":"D760E1B3574402ED18B4865851F87D87E73965A982E6453212DF8621FED1C508","executables":["ffmpeg.exe","ffprobe.exe"]},
-  {"name":"aria2","version":"1.37.0","url":"https://github.com/aria2/aria2/releases/download/release-1.37.0/aria2-1.37.0-win-64bit-build1.zip","sha256":"67D015301EEF0B612191212D564C5BB0A14B5B9C4796B76454276A4D28D9B288","executables":["aria2c.exe"]},
-  {"name":"deno","version":"2.6.1","url":"https://github.com/denoland/deno/releases/download/v2.6.1/deno-x86_64-pc-windows-msvc.zip","sha256":"7FAF4DF82EFB9B3CEE094CFB3437DC797CC992C0E9DFB2433E7431ABEE513518","executables":["deno.exe"]}
-]

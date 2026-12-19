@@ -7,146 +7,117 @@ mod audio;
 mod links;
 mod portable;
 
+use md98_core::engine::Engine;
 use serde_json::{json, Value};
 use std::{
-    collections::HashMap,
-    io::{BufRead, BufReader, Write},
-    path::Path,
-    process::{ChildStdin, Command, Stdio},
-    sync::{
-        atomic::{AtomicU64, Ordering},
-        Arc, Mutex,
-    },
-    time::Duration,
+    path::{Path, PathBuf},
+    sync::{Arc, OnceLock},
+    time::{Duration, Instant},
 };
 use tauri::{Manager, State, WebviewWindow};
-use tokio::sync::oneshot;
 
 type Reply = Result<Value, String>;
-type Pending = Arc<Mutex<HashMap<u64, oneshot::Sender<Reply>>>>;
 
-struct Engine {
-    input: Mutex<Option<ChildStdin>>,
-    pending: Pending,
-    next: AtomicU64,
+/// The engine starts in the background (reading the library takes a moment); calls wait for it.
+#[derive(Default)]
+struct Core(Arc<OnceLock<Result<Arc<Engine>, String>>>);
+
+/// The bundled helpers (yt-dlp, ffmpeg, aria2c, deno): beside the app on Windows, in
+/// usr/lib/music-downloader-98 in the Linux AppImage, in Contents/Resources on a Mac.
+fn tools_dir(resources: Option<&Path>) -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let dir = exe.parent()?;
+    let mut places: Vec<PathBuf> = resources.map(|r| vec![r.join("tools"), r.join("engine/tools")]).unwrap_or_default();
+    places.extend([dir.join("tools"), dir.join("../lib/music-downloader-98/tools"), dir.join("../Resources/tools")]);
+    places.into_iter().find(|d| d.is_dir()).map(|d| md98_core::paths::absolute(&d))
 }
 
-impl Engine {
-    fn launch(resources: &Path, portable_dir: Option<&Path>) -> std::io::Result<Self> {
-        let helper = resources
-            .join("engine")
-            .join(if cfg!(windows) { "md98.exe" } else { "md98" });
-        let mut cmd = if helper.is_file() {
-            Command::new(helper)
-        } else {
-            let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
-            let python = if cfg!(windows) {
-                ".venv/Scripts/python.exe"
-            } else {
-                ".venv/bin/python"
-            };
-            let mut cmd = Command::new(root.join(python));
-            cmd.arg("-u").arg(root.join("app/desktop.py"));
-            cmd
+fn open_engine(resources: Option<&Path>, portable_dir: Option<&Path>, connect: bool) -> Result<Arc<Engine>, String> {
+    // while developing, helpers can sit in the checkout's tools/ folder
+    let project = cfg!(debug_assertions)
+        .then(|| Path::new(env!("CARGO_MANIFEST_DIR")).parent().map(Path::to_path_buf))
+        .flatten();
+    if let Some(dir) = portable_dir {
+        // keep yt-dlp's and Deno's caches on the portable drive too
+        std::env::set_var("DENO_DIR", dir.join("Cache/deno"));
+        std::env::set_var("XDG_CACHE_HOME", dir.join("Cache"));
+    }
+    md98_core::paths::Paths::new(portable_dir, tools_dir(resources), project)
+        .map_err(|e| format!("Could not open the app's data folder: {e}"))
+        .and_then(|paths| Engine::start(paths, connect))
+}
+
+/// `--engine-check`: start the engine without a window and print what the packaging checks
+/// need (helpers found, songs and a cover from the library), as JSON.
+fn engine_check() -> i32 {
+    let run = || -> Result<Value, String> {
+        let portable = portable::detect().map_err(|e| e.to_string())?;
+        let e = open_engine(None, portable.as_deref(), false)?;
+        let call = |m: &str, a: Vec<Value>| md98_core::api::call(&e, m, &a);
+        let settings = call("get_settings", vec![])?;
+        let status = call("status", vec![json!(0)])?;
+        let catalog = call("music_catalog", vec![])?;
+        let tracks = catalog["tracks"].as_array().cloned().unwrap_or_default();
+        let cover = match tracks.first() {
+            Some(t) => call("song_cover", vec![t["id"].clone()])?,
+            None => json!(""),
         };
-        cmd.env_remove("MD98_PORTABLE_DIR");
-        if let Some(dir) = portable_dir {
-            cmd.env("MD98_PORTABLE_DIR", dir)
-                .env("DENO_DIR", dir.join("Cache/deno"))
-                .env("XDG_CACHE_HOME", dir.join("Cache"));
+        let out = json!({"found": settings["_found"], "output_dir": settings["output_dir"], "portable": settings["_portable"],
+                         "jobs": status["jobs"], "titles": tracks.iter().map(|t| t["title"].clone()).collect::<Vec<_>>(),
+                         "playlists": catalog["playlists"].as_array().map_or(0, |p| p.len()), "cover": cover,
+                         "data_dir": e.paths.data_dir});
+        e.shutdown();
+        Ok(out)
+    };
+    match run() {
+        Ok(v) => {
+            println!("{v}");
+            0
         }
-        let tools = resources.join("engine/tools");
-        if tools.is_dir() {
-            let mut paths = vec![tools];
-            paths.extend(std::env::split_paths(
-                &std::env::var_os("PATH").unwrap_or_default(),
-            ));
-            cmd.env(
-                "PATH",
-                std::env::join_paths(paths).map_err(std::io::Error::other)?,
-            );
-        } else {
-            #[cfg(target_os = "macos")]
-            cmd.env(
-                "PATH",
-                format!(
-                    "/opt/homebrew/bin:/usr/local/bin:{}",
-                    std::env::var("PATH").unwrap_or_default()
-                ),
-            );
+        Err(e) => {
+            eprintln!("Engine check failed: {e}");
+            1
         }
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            cmd.creation_flags(0x08000000);
-        }
-        let mut child = cmd
-            .env("PYTHONUTF8", "1")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()?;
-        let input = Mutex::new(child.stdin.take());
-        let output = child.stdout.take().unwrap();
-        let pending: Pending = Default::default();
-        let requests = pending.clone();
+    }
+}
+
+impl Core {
+    fn start(&self, resources: &Path, portable_dir: Option<PathBuf>) {
+        let cell = self.0.clone();
+        let resources = resources.to_path_buf();
         std::thread::spawn(move || {
-            for line in BufReader::new(output).lines().map_while(Result::ok) {
-                let Ok(mut msg) = serde_json::from_str::<Value>(&line) else {
-                    continue;
-                };
-                let Some(id) = msg["id"].as_u64() else {
-                    continue;
-                };
-                if let Some(tx) = requests.lock().unwrap().remove(&id) {
-                    let result = match msg["error"].as_str() {
-                        Some(e) => Err(e.to_owned()),
-                        None => Ok(msg["result"].take()),
-                    };
-                    let _ = tx.send(result);
-                }
-            }
-            requests.lock().unwrap().clear();
-            let _ = child.wait();
+            let _ = cell.set(open_engine(Some(&resources), portable_dir.as_deref(), true));
         });
-        Ok(Self {
-            input,
-            pending,
-            next: AtomicU64::new(1),
-        })
+    }
+
+    fn engine(&self) -> Result<Arc<Engine>, String> {
+        let end = Instant::now() + Duration::from_secs(120);
+        loop {
+            if let Some(r) = self.0.get() {
+                return r.clone();
+            }
+            if Instant::now() > end {
+                return Err("The download engine is still starting. Try again in a moment.".into());
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
     }
 
     async fn call(&self, method: String, args: Vec<Value>) -> Reply {
-        let id = self.next.fetch_add(1, Ordering::Relaxed);
-        let (tx, rx) = oneshot::channel();
-        self.pending.lock().unwrap().insert(id, tx);
-        let request = json!({"id":id,"method":method,"args":args});
-        let sent = self
-            .input
-            .lock()
-            .unwrap()
-            .as_mut()
-            .is_some_and(|pipe| writeln!(pipe, "{request}").is_ok());
-        if !sent {
-            self.pending.lock().unwrap().remove(&id);
-            return Err("Download engine unavailable. Restart the app.".into());
-        }
-        let timeout = match method.as_str() {
-            "install_helpers" => 1900,
-            "status" => 15,
-            _ => 300,
-        };
-        let response = tokio::time::timeout(Duration::from_secs(timeout), rx).await;
-        self.pending.lock().unwrap().remove(&id);
-        response
-            .map_err(|_| format!("{method} timed out"))?
-            .map_err(|_| "Download engine stopped".to_string())?
+        let cell = Core(self.0.clone());
+        tauri::async_runtime::spawn_blocking(move || {
+            let engine = cell.engine()?;
+            md98_core::api::call(&engine, &method, &args)
+        })
+        .await
+        .map_err(|_| "The download engine hit an internal error.".to_string())?
     }
 }
 
 #[tauri::command]
 async fn desktop(
     window: WebviewWindow,
-    engine: State<'_, Engine>,
+    engine: State<'_, Core>,
     method: String,
     args: Vec<Value>,
 ) -> Reply {
@@ -255,6 +226,9 @@ async fn desktop(
 }
 
 fn main() {
+    if std::env::args().any(|a| a == "--engine-check") {
+        std::process::exit(engine_check());
+    }
     let builder = tauri::Builder::default();
     #[cfg(feature = "ui-smoke")]
     let builder = builder.on_page_load(|view, payload| {
@@ -272,7 +246,9 @@ fn main() {
                 error
             })?;
             app.manage(audio::Playback::spawn(app.handle().clone()));
-            app.manage(Engine::launch(&app.path().resource_dir()?, portable.as_deref())?);
+            let core = Core::default();
+            core.start(&app.path().resource_dir()?, portable.clone());
+            app.manage(core);
             let mut window = tauri::WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?;
             #[cfg(feature = "ui-smoke")]
             { window = window.incognito(true); }
@@ -286,8 +262,18 @@ fn main() {
         })
         .on_window_event(|window, event| {
             if matches!(event, tauri::WindowEvent::Destroyed) {
-                // EOF gives the engine a chance to cancel downloads and reap its helpers.
-                window.state::<Engine>().input.lock().unwrap().take();
+                // Always quit, even mid-download or mid-login: save and tidy up for a few
+                // seconds at most, end the helpers (yt-dlp, ffmpeg, ...), then end the app.
+                if let Some(Ok(engine)) = window.state::<Core>().0.get().cloned() {
+                    let (tx, rx) = std::sync::mpsc::channel();
+                    std::thread::spawn(move || {
+                        engine.shutdown();
+                        let _ = tx.send(());
+                    });
+                    let _ = rx.recv_timeout(Duration::from_secs(3));
+                }
+                md98_core::procs::kill_all();
+                std::process::exit(0);
             }
         })
         .invoke_handler(tauri::generate_handler![desktop])

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Ubuntu 24.04 x64; run after cargo build --release --locked.
+# Ubuntu 24.04 x64. Needs Rust, the WebKitGTK build packages, ffmpeg, aria2 and deno; see the workflow.
 set -euo pipefail
 repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
 cd "$repo"
@@ -7,25 +7,18 @@ cd "$repo"
 for tool in ffmpeg ffprobe aria2c deno patchelf ldd readelf curl zip unzip file glib-compile-schemas; do
     command -v "$tool" >/dev/null || { echo "Missing prerequisite: $tool" >&2; exit 1; }
 done
-python="$repo/.venv/bin/python"
-binary="${CARGO_TARGET_DIR:-$repo/src-tauri/target}/release/music-downloader-98"
-[[ -x "$binary" && -x "$python" ]] || { echo 'Build Rust release and prepare .venv first' >&2; exit 1; }
+target=${CARGO_TARGET_DIR:-$repo/target}
+cargo build -p music-downloader-98 --release --locked -j "${CARGO_BUILD_JOBS:-2}"
+cargo build -p xtask --release --locked
+xtask="$target/release/xtask"
+binary="$target/release/music-downloader-98"
 mkdir -p build/linux dist
-export PYINSTALLER_CONFIG_DIR="$repo/build/linux/pyinstaller-cache"
-"$python" -m PyInstaller --noconfirm --clean --onedir --name md98 \
-    --distpath build/linux/frozen --workpath build/linux/pyinstaller --specpath build/linux \
-    --collect-all yt_dlp_ejs --collect-submodules yt_dlp.extractor \
-    --collect-submodules keyring.backends --hidden-import mutagen.mp3 --hidden-import mutagen.flac \
-    --exclude-module webview --exclude-module imageio_ffmpeg app/desktop.py
 stage=$(mktemp -d "$repo/build/linux/stage.XXXXXXXX")
 appdir="$stage/MusicDownloader98.AppDir"
-engine="$appdir/usr/lib/music-downloader-98/engine"
-mkdir -p "$appdir/usr/bin" "$engine/tools" "$appdir/usr/share/applications"
-cp -a build/linux/frozen/md98/. "$engine/"
+private="$appdir/usr/lib/music-downloader-98"
+mkdir -p "$appdir/usr/bin" "$private" "$appdir/usr/share/applications"
 install -m755 "$binary" "$appdir/usr/bin/music-downloader-98"
-for helper in ffmpeg ffprobe aria2c deno; do
-    install -m755 "$(command -v "$helper")" "$engine/tools/$helper"
-done
+"$xtask" helpers "$private/tools" --cache build/linux/helper-cache
 install -m755 packaging/linux/AppRun "$appdir/AppRun"
 install -m644 src-tauri/icons/icon.png "$appdir/music-downloader-98.png"
 ln -s music-downloader-98.png "$appdir/.DirIcon"
@@ -57,15 +50,13 @@ for directory in /usr/share/glib-2.0 /usr/share/mime /usr/share/icons/Adwaita \
     fi
 done
 glib-compile-schemas "$appdir/usr/share/glib-2.0/schemas"
-"$python" packaging/linux/bundle_libs.py "$appdir"
+"$xtask" bundle-libs "$appdir"
 # Preserve distro dependency license notices, plus helper release/source records.
-mkdir -p "$appdir/usr/share/doc/music-downloader-98/licenses"
-"$python" packaging/linux/licenses.py "$appdir"
-deno_version=$(deno --version | head -n1 | awk '{print $2}')
-curl --fail --location --retry 3 "https://raw.githubusercontent.com/denoland/deno/v$deno_version/LICENSE.md" \
-    --output "$appdir/usr/share/doc/music-downloader-98/licenses/DENO-LICENSE.txt"
+"$xtask" licenses "$appdir"
+cp -a "$private/ThirdParty" "$appdir/usr/share/doc/music-downloader-98/helpers"
+rm -rf "$private/ThirdParty"
 cp "$appdir/bundled-libraries.txt" "$appdir/usr/share/doc/music-downloader-98/"
-"$python" packaging/linux/check_stage.py "$appdir"
+"$xtask" check "$private/tools" "$appdir/AppRun"
 # Fail if relocation left an unresolved linked library anywhere in the bundle.
 while IFS= read -r candidate; do
         candidate="$appdir/$candidate"
@@ -96,7 +87,8 @@ chmod +x dist/MusicDownloader98-linux-x64.AppImage
 # Verify the actual SquashFS contents as well; no FUSE mount is needed in CI.
 mkdir "$stage/extracted"
 (cd "$stage/extracted" && "$repo/dist/MusicDownloader98-linux-x64.AppImage" --appimage-extract >/dev/null)
-"$python" packaging/linux/check_stage.py "$stage/extracted/squashfs-root"
+extracted="$stage/extracted/squashfs-root"
+"$xtask" check "$extracted/usr/lib/music-downloader-98/tools" "$extracted/AppRun"
 portable="$stage/portable/Music Downloader 98 Portable"
 mkdir -p "$portable"
 cp dist/MusicDownloader98-linux-x64.AppImage "$portable/"

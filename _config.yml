@@ -4,7 +4,10 @@ exclude:
   - app
   - build-*.sh
   - packaging
-  - requirements.txt
+  - core
+  - xtask
+  - Cargo.toml
+  - Cargo.lock
   - screenshot-settings.jpg
   - src-tauri
   - tests

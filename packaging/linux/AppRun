@@ -2,7 +2,7 @@
 set -euo pipefail
 APPDIR=${APPDIR:-$(cd -- "$(dirname -- "$0")" && pwd)}
 export APPDIR
-export PATH="$APPDIR/usr/lib/music-downloader-98/engine/tools:$PATH"
+export PATH="$APPDIR/usr/lib/music-downloader-98/tools:$PATH"
 export LD_LIBRARY_PATH="$APPDIR/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 export XDG_DATA_DIRS="$APPDIR/usr/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
 export GSETTINGS_SCHEMA_DIR="$APPDIR/usr/share/glib-2.0/schemas"
@@ -25,8 +25,4 @@ for modules in "$APPDIR"/usr/lib/gdk-pixbuf-2.0/*/loaders; do
         break
     fi
 done
-# Private CI entry point exercises exactly the mounted engine and loader paths.
-if [[ ${MD98_ENGINE_ONLY:-0} == 1 ]]; then
-    exec "$APPDIR/usr/lib/music-downloader-98/engine/md98"
-fi
 exec "$APPDIR/usr/bin/music-downloader-98" "$@"

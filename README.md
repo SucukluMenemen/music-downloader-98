@@ -27,7 +27,7 @@ For an **iPod running Rockbox**, open [iPod & Tools → Sync to iPod](docs/site/
 
 [Website](https://sucuklumenemen.github.io/music-downloader-98/) · [Player guide][player] · [Seven themes][themes] · [Build and test][build]
 
-The [v2 desktop app][source] uses Tauri and Rust with a bundled Python download engine. Its source is on `tauri-desktop`. The original Windows app remains on `main`.
+The [v2 desktop app][source] is one Rust program built with Tauri, with its own Soulseek client and a SQLite library. Its source is on `tauri-desktop`. The original Windows app remains on `main`.
 
 *Only download music you have permission to save.*
 

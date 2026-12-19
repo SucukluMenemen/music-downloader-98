@@ -1,22 +1,20 @@
 #!/bin/bash
 # Local Apple Silicon or Intel build for the current host architecture.
+# Needs Rust and Homebrew's ffmpeg, deno and aria2 (brew install ffmpeg deno aria2).
 set -eu
 cd "$(dirname "$0")"
 export PATH="$HOME/.cargo/bin:$PATH"
-export PYINSTALLER_CONFIG_DIR="$PWD/build/cache"
-cargo build --manifest-path src-tauri/Cargo.toml --release --locked -j 2
-./build-engine.sh
+cargo build -p music-downloader-98 --release --locked -j 2
 out=${MD98_DIST:-dist}
-mkdir -p "$out"
+mkdir -p "$out" build
 stage=$(mktemp -d build/stage.XXXXXX)
 app="$stage/Music Downloader 98.app"
 contents="$app/Contents"
 mkdir -p "$contents/MacOS" "$contents/Resources"
-cp src-tauri/target/release/music-downloader-98 "$contents/MacOS/MusicDownloader98"
-ditto dist/md98 "$contents/Resources/engine"
-.venv/bin/python packaging/mac_tools.py "$contents/Resources/engine/tools"
+cp target/release/music-downloader-98 "$contents/MacOS/MusicDownloader98"
+cargo run -q -p xtask --release --locked -- helpers "$contents/Resources/tools" --cache build/helper-cache
 # The Finder version must be numeric. About retains the full SemVer suffix.
-version=$(.venv/bin/python -c 'import tomllib; print(tomllib.load(open("src-tauri/Cargo.toml","rb"))["package"]["version"].split("-")[0])')
+version=$(sed -n 's/^version = "\([0-9.]*\).*/\1/p' src-tauri/Cargo.toml | head -n1)
 cat > "$contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
@@ -32,7 +30,8 @@ cat > "$contents/Info.plist" <<PLIST
 PLIST
 codesign --force --sign - "$app"
 codesign --verify --deep --strict "$app"
-.venv/bin/python tests/mac_bundle.py "$app"
+# Bundled tools, MP3 conversion and engine discovery, with no Homebrew on PATH.
+cargo run -q -p xtask --release --locked -- check "$contents/Resources/tools" "$contents/MacOS/MusicDownloader98"
 archive="MusicDownloader98-macOS-$(uname -m).zip"
 ditto -c -k --keepParent --norsrc -X "$app" "$stage/$archive"
 portable="$stage/Music Downloader 98 Portable"

@@ -51,9 +51,9 @@
     build = [["Platform",platform],["Theme",theme],["Links","Spotify, YouTube and Deezer"],["Project","SucukluMenemen / music-downloader-98"]];
     const found = settings?._found;
     const available = key => !found ? "Unknown" : found[key] ? "Available" : "Missing";
-    components = [["Desktop",tauri ? "Tauri 2 · Rust" : "pywebview"],["Downloads","Python · yt-dlp · aioslsk"],
-      ...(tauri ? [["Playback","Rodio · Symphonia"],["Tags and artwork","Mutagen · Pillow"]] : []),
-      ["FFmpeg",available("ffmpeg")],["Deno",available("deno")],["aria2",available("aria2c")]];
+    components = [["Desktop","Tauri 2 · Rust"],["Downloads","Rust · Soulseek · yt-dlp"],["Library","SQLite"],
+      ["Playback","Rodio · Symphonia"],["Tags and artwork","Lofty · image"],
+      ["yt-dlp",available("yt_dlp")],["FFmpeg",available("ffmpeg")],["Deno",available("deno")],["aria2",available("aria2c")]];
     summary = [$("about-title").textContent, $("about-version").textContent,
       ...[...build,...components].map(row => row.join("  "))].join("\n");
     show(active);

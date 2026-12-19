@@ -34,9 +34,6 @@ jobs:
       CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -52,48 +49,30 @@ jobs:
         run: brew install ffmpeg deno aria2
       - if: runner.os == 'Windows'
         run: choco install ffmpeg -y --no-progress
-      - name: Create engine environment
-        run: python -m venv .venv
-      - name: Install engine dependencies (Unix)
-        if: runner.os != 'Windows'
-        run: .venv/bin/python -m pip install -r requirements.txt
-      - name: Install engine dependencies (Windows)
-        if: runner.os == 'Windows'
-        run: .venv/Scripts/python.exe -m pip install -r requirements.txt
-      - name: Linux offline tests and real WebKit smoke
+      - name: Linux Rust tests and real WebKit smoke
         if: runner.os == 'Linux'
         run: bash tests/linux/run.sh
-      - name: Windows offline tests and real WebView2 smoke
+      - name: Windows Rust tests and real WebView2 smoke
         if: runner.os == 'Windows'
         shell: pwsh
         run: ./tests/windows/run.ps1
       - name: Build Windows standard and portable archives
         if: runner.os == 'Windows' && (github.event_name == 'release' || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/tauri-desktop')
         shell: pwsh
-        run: |
-          .venv/Scripts/python.exe -m pip install pyinstaller==6.17.0
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          ./packaging/windows/build.ps1
+        run: ./packaging/windows/build.ps1
       - uses: denoland/setup-deno@v2
         if: runner.os == 'Linux' && (github.event_name == 'release' || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/tauri-desktop')
         with:
           deno-version: v2.6.1
       - name: Build Linux AppImage and portable archive
         if: runner.os == 'Linux' && (github.event_name == 'release' || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/tauri-desktop')
-        run: |
-          .venv/bin/python -m pip install pyinstaller
-          cargo build --manifest-path src-tauri/Cargo.toml --release --locked -j 2
-          bash packaging/linux/build.sh
-      - name: macOS offline tests
-        if: runner.os == 'macOS'
-        run: .venv/bin/python -m unittest discover -s tests -v
+        run: bash packaging/linux/build.sh
       - name: macOS Rust tests
         if: runner.os == 'macOS'
-        run: cargo test --manifest-path src-tauri/Cargo.toml --locked -j 2
+        run: cargo test --workspace --locked -j 2
       - name: macOS app and bundled media checks
         if: runner.os == 'macOS'
         run: |
-          .venv/bin/python -m pip install pyinstaller
           ./build-mac.sh
           bash tests/mac_release.sh
       - name: Collect native packages

@@ -2,7 +2,7 @@
 
 Choose **Library** in the tab strip or the **View** menu. No streaming login is needed. The player reads the selected download folder, including existing tracks and their embedded artwork. Switch to another tab and playback continues in the bottom bar.
 
-Use the **standard** package to see your existing Downloads, Library and listening activity on this computer. The **portable** package starts with its own `Data/Music` folder. Each operating system has its own Tauri executable. Both editions bundle the Python download engine and use Rust for playback.
+Use the **standard** package to see your existing Downloads, Library and listening activity on this computer. The **portable** package starts with its own `Data/Music` folder. Each operating system has its own Tauri executable. Both editions are one Rust program with the helper programs alongside.
 
 On macOS and Linux, Soulseek connects when a download needs it. To sign in at launch instead, enable **Settings → Soulseek account → Connect when the app opens**. Windows defaults to connecting at launch. Scheduled downloads can also use saved credentials. You can decline a credential request and continue playing local music. **Connect** retries the saved Soulseek login. The portable edition keeps credentials only for the current session.
 
@@ -35,16 +35,15 @@ The native Rust decoder supports MP3, FLAC, WAV, Ogg Vorbis, AIFF and compatible
 
 New jobs are saved during downloads and when the engine shuts down. **Resume unfinished** retries interrupted songs, rechecking local files first. It does not resume a partial network transfer at an exact byte. A link that was still resolving has a **Retry link** action. Interrupted upgrade jobs require a new explicit upgrade. Existing automatic sync and wishlist settings continue to apply separately. **Clear finished** clears rows from Downloads without deleting songs, saved history or personal playlists.
 
-The profile contains `downloads.json` for job snapshots and `listening.json` for stars, play counts, personal playlists and player state. The portable build keeps both under `Data`. Track identifiers derive from the path relative to the music folder, so moving a portable folder together preserves them. Renaming or moving individual files can break those associations. Keep a backup of your profile as well as your music. Saved source links, filenames and listening activity can be private. Do not share the profile in a bug report.
+The profile contains `md98.sqlite`, which holds job snapshots, stars, play counts, personal playlists and player state. The portable build keeps it under `Data`. Track identifiers derive from the path relative to the music folder, so moving a portable folder together preserves them. Renaming or moving individual files can break those associations. Keep a backup of your profile as well as your music. Saved source links, filenames and listening activity can be private. Do not share the profile in a bug report.
 
 ## Verification
 
-Run the offline Python suite and the queue tests from the project root.
+Run the Rust tests and the queue tests from the project root.
 
 ```sh
-.venv/bin/python -m unittest discover -s tests -v
 node --test tests/play-queue.test.js
-cargo test --manifest-path src-tauri/Cargo.toml --locked -j 2
+cargo test --workspace --locked -j 2
 ```
 
 The native UI checks use a disposable profile, generated MP3s with embedded covers, and a clocked mixer instead of a physical sound device. They test browsing, searching, stars, personal playlists, seeking, full screen, playback across tabs, count updates and song transitions. The regular shipping executable has no test mixer or UI test commands.

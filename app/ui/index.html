@@ -76,7 +76,6 @@
     <li role="tab" data-tab="playlists"><a>Online playlists</a></li>
     <li role="tab" data-tab="history"><a>History</a></li>
     <li role="tab" data-tab="library"><a>iPod &amp; Tools</a></li>
-    <li role="tab" data-tab="phone"><a>Phone</a></li>
     <li role="tab" data-tab="discover"><a>Discover</a></li>
     <li role="tab" data-tab="log"><a>Log</a></li>
   </menu>
@@ -144,7 +143,6 @@
           <legend>Sources (tried in this order)</legend>
           <div class="row"><input type="checkbox" id="s-use_soulseek"><label for="s-use_soulseek">1. Soulseek</label></div>
           <div class="row"><input type="checkbox" id="s-use_youtube"><label for="s-use_youtube">2. YouTube, downloaded with aria2c</label></div>
-          <div class="row"><input type="checkbox" id="s-use_frostwire"><label for="s-use_frostwire">3. FrostWire (telluride), if YouTube fails</label></div>
           <div class="row"><label>Soulseek downloads at the same time</label><input id="s-parallel_downloads" type="number" min="1" max="8" class="num">
             <label>YouTube downloads at the same time</label><input id="s-youtube_parallel" type="number" min="1" max="8" class="num"><span class="hint">(restart to apply)</span></div>
           <div class="row"><label for="s-youtube_mp3_kbps">YouTube songs saved as</label>
@@ -190,7 +188,7 @@
           <div class="grid">
             <label>aria2c</label><input id="s-aria2c_path" type="text" placeholder="auto">
             <label>ffmpeg</label><input id="s-ffmpeg_path" type="text" placeholder="auto">
-            <label>FrostWire telluride</label><input id="s-telluride_path" type="text">
+            <label>yt-dlp</label><input id="s-yt_dlp_path" type="text" placeholder="auto">
           </div>
           <div id="found" class="hint"></div>
           <div class="row" id="helpers-row" hidden><button onclick="installHelpers(this)">Install missing helpers</button>
@@ -242,29 +240,6 @@
       <div class="row"><button onclick="findDupes()">Find duplicate songs</button><button onclick="badFiles()">Check for bad songs</button><button onclick="fixLibrary()" title="Fills in missing album names, makes huge covers small for the iPod, adds volume levelling and lyrics">Fix existing songs</button>
         <span id="tool-state" class="hint grow"></span><button id="tool-stop" class="small" onclick="api('tool_cancel')" hidden>Stop</button></div>
       <div id="dupes" class="sunken scroll"><div class="empty">Find duplicate songs, or check for bad ones (cut off, silent, or a "320 kbps" file that is really 128).</div></div>
-    </section>
-
-    <!-- PHONE -->
-    <section id="tab-phone" class="tab-pane" hidden>
-      <fieldset><legend>Phone sync</legend>
-        <div class="row"><input type="checkbox" id="phone-on" onchange="phoneEnable(this.checked)">
-          <label for="phone-on">Share my library with the Music Downloader phone app on this network</label></div>
-        <div class="hint">The phone downloads new and changed songs, your playlists and covers over Wi-Fi, and sends back what you played and starred. You can also search and download new songs from the phone. Windows may ask once to allow the app on private networks: allow it.</div>
-        <div class="row hint" id="phone-state"></div>
-      </fieldset>
-      <fieldset id="phone-pair" hidden><legend>Pair a phone</legend>
-        <div class="row phone-pair">
-          <img id="phone-qr" alt="Pairing QR code" width="220" height="220">
-          <div class="grow">
-            <p>In the phone app, tap <b>Pair with PC</b> and scan this code.</p>
-            <p class="hint">Can't scan? Paste this code in the app instead:</p>
-            <div class="row"><input id="phone-code" readonly class="grow" onclick="this.select()"><button onclick="navigator.clipboard.writeText($('phone-code').value)">Copy</button></div>
-            <p class="hint" id="phone-addr"></p>
-            <div class="row"><button onclick="phoneNewKey()">Unpair all phones</button><span class="hint">Makes a new code; phones must scan it again.</span></div>
-          </div>
-        </div>
-      </fieldset>
-      <fieldset><legend>Phones</legend><div id="phone-list" class="hint">No phone has synced yet.</div></fieldset>
     </section>
 
     <!-- DISCOVER -->

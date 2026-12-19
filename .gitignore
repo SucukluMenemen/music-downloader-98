@@ -1,6 +1,3 @@
-# Python
-__pycache__/
-*.pyc
 
 # Local data and logs (settings with Spotify/Soulseek credentials live in %APPDATA%, never here)
 *.log
@@ -30,7 +27,7 @@ aria2-*/
 .DS_Store
 /src-tauri/target/
 /src-tauri/gen/
-/.venv/
 /build/
 /dist/
-/work/windows-*/
+/target/
+/work/

@@ -51,35 +51,8 @@ function tab(name) {
   if (name === "discover" && !window._disc) api("discover_cached").then(renderDiscover);
   if (name === "library") api("get_settings").then((st) => st && ($("s-ipod_delete_extra").checked = !!st.ipod_delete_extra));
   if (name === "downloads" || name === "log") refresh();
-  if (name === "phone") phoneLoad();
 }
 
-// ---- phone sync
-function ago(sec) {
-  if (sec < 90) return "just now";
-  if (sec < 5400) return Math.round(sec / 60) + " minutes ago";
-  if (sec < 129600) return Math.round(sec / 3600) + " hours ago";
-  return Math.round(sec / 86400) + " days ago";
-}
-function phoneShow(p) {
-  if (!p) return;
-  $("phone-on").checked = p.enabled;
-  $("phone-pair").hidden = !p.running;
-  $("phone-state").textContent = p.error ? "Not running: " + p.error
-    : p.running ? "Sharing on " + (p.hosts[0] || "this PC") + ", port " + p.port + "." : "Off.";
-  $("phone-qr").src = p.qr || "";
-  $("phone-qr").hidden = !p.qr;
-  $("phone-code").value = p.code;
-  $("phone-addr").textContent = "This PC: " + p.name + " (" + (p.hosts.join(", ") || "no network") + ")";
-  $("phone-list").textContent = p.phones.length
-    ? p.phones.map((x) => x.name + ": last synced " + ago(x.ago)).join("\n") : "No phone has synced yet.";
-  $("phone-list").style.whiteSpace = "pre-line";
-}
-function phoneLoad() { return api("phone_info").then(phoneShow); }
-function phoneEnable(on) { return api("phone_enable", on).then(phoneShow); }
-function phoneNewKey() {
-  if (confirm("Unpair every phone? They will need to scan the new code.")) api("phone_new_key").then(phoneShow);
-}
 document.querySelectorAll("[role=tab]").forEach(t => {
   t.onclick = () => tab(t.dataset.tab);
   t.tabIndex = 0;
@@ -314,9 +287,9 @@ async function upgrade(mode) {
 }
 
 // ---------------------------------------------------------------- settings
-const FIELDS = ["output_dir", "quality_pref", "slsk_max_connections", "slsk_new_per_second", "wishlist_days", "smart_playlists", "follow_enabled", "follow_artists", "auto_sync_hours", "replaygain", "lyrics", "slsk_min_mp3_kbps", "flac_to_mp3", "flac_mp3_kbps", "write_playlists", "playlist_dir", "sync_on_start", "use_soulseek", "use_youtube", "use_frostwire", "parallel_downloads", "youtube_parallel", "youtube_mp3_kbps", "max_download_kbps", "slsk_start_seconds", "slsk_max_queued",
+const FIELDS = ["output_dir", "quality_pref", "slsk_max_connections", "slsk_new_per_second", "wishlist_days", "smart_playlists", "follow_enabled", "follow_artists", "auto_sync_hours", "replaygain", "lyrics", "slsk_min_mp3_kbps", "flac_to_mp3", "flac_mp3_kbps", "write_playlists", "playlist_dir", "sync_on_start", "use_soulseek", "use_youtube", "parallel_downloads", "youtube_parallel", "youtube_mp3_kbps", "max_download_kbps", "slsk_start_seconds", "slsk_max_queued",
   "slsk_username", "slsk_password", "slsk_connect_on_start", "slsk_listen_port", "slsk_share_downloads", "slsk_upload_kbps", "slsk_upload_slots", "slsk_min_speed_kbps", "spotify_client_id", "spotify_client_secret",
-  "aria2c_path", "ffmpeg_path", "telluride_path"];
+  "aria2c_path", "ffmpeg_path", "yt_dlp_path"];
 
 async function loadSettings() {
   const s = await api("get_settings");
@@ -335,9 +308,9 @@ async function loadSettings() {
   $("sp-state").textContent = s.spotify_refresh_token_locked ? "Saved login unavailable." :
     s._spotify_logged_in ? "Login saved." : s.spotify_client_id ? "Not logged in." : "";
   const f = s._found || {};
-  $("helpers-row").hidden = !!(f.ffmpeg && f.deno);
-  if (!(f.ffmpeg && f.deno) && !sessionStorage.helpersAsked) { sessionStorage.helpersAsked = 1; setTimeout(() => tab("settings"), 500); }
-  $("found").innerHTML = `Found: aria2c ${f.aria2c ? "&#10003;" : "&#10007; missing"} &nbsp; ffmpeg ${f.ffmpeg ? "&#10003;" : "&#10007; missing"} &nbsp; FrostWire ${f.telluride ? "&#10003;" : "&#10007; missing"} &nbsp; Deno (YouTube helper) ${f.deno ? "&#10003;" : "&#10007; missing"}`;
+  $("helpers-row").hidden = !!(f.ffmpeg && f.deno && f.yt_dlp);
+  if (!(f.ffmpeg && f.deno && f.yt_dlp) && !sessionStorage.helpersAsked) { sessionStorage.helpersAsked = 1; setTimeout(() => tab("settings"), 500); }
+  $("found").innerHTML = `Found: aria2c ${f.aria2c ? "&#10003;" : "&#10007; missing"} &nbsp; ffmpeg ${f.ffmpeg ? "&#10003;" : "&#10007; missing"} &nbsp; yt-dlp ${f.yt_dlp ? "&#10003;" : "&#10007; missing"} &nbsp; Deno (YouTube helper) ${f.deno ? "&#10003;" : "&#10007; missing"}`;
 }
 
 function collect() {
@@ -399,7 +372,7 @@ window.addEventListener("pywebviewready", () => {
     $("storage-note").textContent = "Portable mode saves settings, history and music in Data next to the app. Passwords and login tokens expire when you quit.";
     $("browse-output").hidden = true;
     $("slsk-startup").hidden = true;
-    for (const key of ["output_dir", "playlist_dir", "aria2c_path", "ffmpeg_path", "telluride_path"]) {
+    for (const key of ["output_dir", "playlist_dir", "aria2c_path", "ffmpeg_path", "yt_dlp_path"]) {
       $("s-" + key).readOnly = true;
     }
     api("get_settings").then(s => {
