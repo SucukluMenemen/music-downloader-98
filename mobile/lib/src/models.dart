@@ -140,3 +140,54 @@ String formatDuration(double seconds) {
   final mm = h > 0 ? m.toString().padLeft(2, '0') : '$m';
   return '${h > 0 ? '$h:' : ''}$mm:${r.toString().padLeft(2, '0')}';
 }
+
+// ---------------------------------------------------------------- alphabetical order
+// Turkish alphabet order (ç after c, ğ after g, ı before i, ö after o, ş after s, ü after u),
+// with q, w, x where English puts them. Other accented letters sort with their plain letter.
+const _order = 'aâàáäãåbcçdeéèêëfgğhıiîíìïjklmnoöóòôõpqrsştuüûúùvwxyz';
+const _fold = {'æ': 'a', 'ñ': 'n', 'ß': 's', 'ÿ': 'y', 'ý': 'y', 'œ': 'o', 'ø': 'o'};
+final _keys = <String, List<int>>{};
+
+String _lowerTr(String s) => s.replaceAll('I', 'ı').replaceAll('İ', 'i').toLowerCase();
+
+int _rank(String ch) {
+  final c = _fold[ch] ?? ch;
+  final i = _order.indexOf(c);
+  if (i >= 0) {
+    // accented variants of a non-Turkish letter tie with the plain letter
+    const same = {'â': 'a', 'à': 'a', 'á': 'a', 'ä': 'a', 'ã': 'a', 'å': 'a', 'é': 'e', 'è': 'e', 'ê': 'e', 'ë': 'e',
+      'î': 'i', 'í': 'i', 'ì': 'i', 'ï': 'i', 'ó': 'o', 'ò': 'o', 'ô': 'o', 'õ': 'o', 'û': 'u', 'ú': 'u', 'ù': 'u'};
+    return 1000 + _order.indexOf(same[c] ?? c);
+  }
+  final u = c.codeUnitAt(0);
+  if (u >= 0x30 && u <= 0x39) return 500 + u;             // digits before letters
+  if (u < 0x80) return u;                                 // spaces and punctuation first
+  return 2000 + u;                                        // other scripts after Latin letters
+}
+
+List<int> sortKey(String s) => _keys.putIfAbsent(s, () {
+      final t = _lowerTr(s.trim());
+      return [for (final r in t.runes) _rank(String.fromCharCode(r))];
+    });
+
+/// Compare two names in Turkish alphabetical order, ignoring case.
+int compareText(String a, String b) {
+  final x = sortKey(a), y = sortKey(b);
+  for (var i = 0; i < x.length && i < y.length; i++) {
+    if (x[i] != y[i]) return x[i] - y[i];
+  }
+  return x.length != y.length ? x.length - y.length : a.compareTo(b);
+}
+
+/// Lower case with Turkish letters made plain, so "sarilirim" finds "Sarılırım".
+String searchFold(String s) {
+  const plain = {'ç': 'c', 'ğ': 'g', 'ı': 'i', 'ö': 'o', 'ş': 's', 'ü': 'u', 'â': 'a', 'î': 'i', 'û': 'u',
+    'é': 'e', 'è': 'e', 'ê': 'e', 'á': 'a', 'à': 'a', 'ä': 'a', 'ó': 'o', 'ñ': 'n'};
+  final t = _lowerTr(s);
+  final b = StringBuffer();
+  for (final r in t.runes) {
+    final ch = String.fromCharCode(r);
+    b.write(plain[ch] ?? ch);
+  }
+  return b.toString();
+}

@@ -4,7 +4,7 @@ import '../src/app_state.dart';
 import '../src/models.dart';
 import 'widgets.dart';
 
-int _cmp(String a, String b) => a.toLowerCase().compareTo(b.toLowerCase());
+int _cmp(String a, String b) => compareText(a, b);
 
 List<Track> sortedSongs(Iterable<Track> t) => t.toList()
   ..sort((a, b) {

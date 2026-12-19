@@ -892,7 +892,11 @@ class Engine:
             self.log(f"No album art for {t.label}: {ex}")
         self._extras(got, t, it)
         os.makedirs(os.path.dirname(final), exist_ok=True)
-        shutil.move(got, final)      # same drive: an instant rename
+        if os.path.exists(final):    # the same song downloaded again: swap the new file in
+            shutil.move(got, final + ".new")
+            os.replace(final + ".new", final)
+        else:
+            shutil.move(got, final)  # same drive: an instant rename
         tmpdir = os.path.dirname(got)
         if os.path.basename(tmpdir).startswith("md98_") and "incomplete" not in tmpdir:
             shutil.rmtree(tmpdir, ignore_errors=True)
@@ -905,6 +909,10 @@ class Engine:
     def _extras(self, path, t, it=None):
         """Volume levelling + lyrics for one file (each optional in Settings; failures only logged)."""
         s = self.settings
+        try:
+            art.shrink(path)                    # huge covers crash Rockbox on small iPods
+        except Exception as ex:
+            self.log(f"Couldn't shrink the cover of {t.label}: {ex}")
         if s["replaygain"]:
             try:
                 if it:
@@ -938,19 +946,62 @@ class Engine:
         threading.Thread(target=go, daemon=True).start()
         return True
 
+    def _album_for(self, artist, title, length):
+        """(album, year) for a song from Deezer, matching artist and length; ("", "") if unsure."""
+        from .resolver import deezer_api
+        if not (artist and title):
+            return "", ""
+        norm = lambda x: re.sub(r"[^\w]+", " ", x.casefold()).strip()
+        try:
+            hits = deezer_api("/search", q=f'artist:"{artist}" track:"{title}"', limit=10).get("data") or []
+            if not hits:
+                hits = deezer_api("/search", q=f"{artist} {title}", limit=10).get("data") or []
+        except Exception:
+            return "", ""
+        for h in hits:
+            if norm(artist) not in norm(h.get("artist", {}).get("name", "")) and \
+                    norm(h.get("artist", {}).get("name", "")) not in norm(artist):
+                continue
+            if length and h.get("duration") and abs(h["duration"] - length) > 5:
+                continue
+            album = (h.get("album") or {}).get("title", "")
+            if album:
+                return album, ""
+        return "", ""
+
     def fix_library(self):
-        """Add volume levelling and lyrics to songs already in the library that miss them."""
+        """Add volume levelling and lyrics to songs already in the library that miss them, fill in
+        missing album names, and make oversized covers small (they crash Rockbox on iPods)."""
         def run():
             from .resolver import Track
             import mutagen
             files = [os.path.join(d, f) for d, _, fs in os.walk(self.settings["output_dir"]) for f in fs
                      if f.lower().endswith(extras.AUDIO_EXT)]
             self.tool["total"] = len(files)
-            added = 0
+            added = albums = covers = 0
             for n, p in enumerate(files, 1):
                 if self.tool["cancel"]:
                     break
                 self.tool["done"] = n
+                try:
+                    if art.shrink(p):
+                        covers += 1
+                except Exception:
+                    pass
+                try:
+                    f = mutagen.File(p, easy=True)
+                    tags = (f.tags or {}) if f else {}
+                    if f is not None and not (tags.get("album") or [""])[0].strip():
+                        artist = (tags.get("artist") or [""])[0]
+                        title = (tags.get("title") or [os.path.splitext(os.path.basename(p))[0]])[0]
+                        album = self._album_for(artist.split(",")[0].strip(), title, f.info.length)[0] or title
+                        if f.tags is None:
+                            f.add_tags()
+                        f.tags["album"] = album
+                        f.save()
+                        albums += 1
+                except Exception as ex:
+                    self.log(f"Couldn't fill in the album of {p}: {ex}")
                 need_gain = self.settings["replaygain"] and not extras.has_gain(p)
                 need_lyr = self.settings["lyrics"] and not extras.has_lyrics(p)
                 if not (need_gain or need_lyr):
@@ -970,8 +1021,10 @@ class Engine:
                 finally:
                     s.data["replaygain"], s.data["lyrics"] = old
                 added += 1
-            self.log(f"Library: added levelling/lyrics to {added} song(s).")
-            return {"updated": added}
+            self.log(f"Library: added levelling/lyrics to {added} song(s), album names to {albums}, "
+                     f"made {covers} cover(s) smaller.")
+            self._lib_time = 0
+            return {"updated": added, "albums": albums, "covers": covers}
         return self._run_tool("Updating library", run)
 
     def duplicates(self):
@@ -1247,11 +1300,22 @@ class Engine:
         name = f"{t.number:02d} - {safe(t.title)}" if numbered and t.number else safe(t.title)
         ext = os.path.splitext(got)[1].lower()
         path = os.path.join(self.settings["output_dir"], safe(artist), safe(album or "Singles"), name + ext)
+        if os.path.exists(path) and self._same_song(got, path):
+            return path                      # the same song again: replace it, don't add "Title (2)"
         n = 2
         while os.path.exists(path):          # different song, same name: keep both
             path = os.path.join(os.path.dirname(path), f"{name} ({n}){ext}")
             n += 1
         return path
+
+    @staticmethod
+    def _same_song(a, b):
+        try:
+            import mutagen
+            la, lb = mutagen.File(a).info.length, mutagen.File(b).info.length
+            return abs(la - lb) <= 3
+        except Exception:
+            return False
 
     # ------------------------------------------------------------------ already downloaded?
     def _library(self):

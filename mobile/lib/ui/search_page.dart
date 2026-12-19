@@ -25,13 +25,16 @@ class _SearchPageState extends State<SearchPage> {
 
   @override
   Widget build(BuildContext context) {
-    final words = q.toLowerCase().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
-    bool hit(String s) => words.every((w) => s.toLowerCase().contains(w));
+    final words = searchFold(q).split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+    bool hit(String s) {
+      final f = searchFold(s);
+      return words.every(f.contains);
+    }
     final songs = words.isEmpty ? <Track>[] : sortedSongs(store.tracks.where((t) => hit('${t.title} ${t.artist} ${t.album}')));
     final albums = words.isEmpty ? <Album>[] : albumsOf(songs).where((a) => hit('${a.name} ${a.artist}')).toList();
     final artists = words.isEmpty
         ? <String>[]
-        : (store.tracks.map((t) => t.albumArtist).toSet().where(hit).toList()..sort());
+        : (store.tracks.map((t) => t.albumArtist).toSet().where(hit).toList()..sort(compareText));
 
     return Scaffold(
       appBar: AppBar(

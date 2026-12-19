@@ -296,7 +296,7 @@ class LibraryStore extends ChangeNotifier {
         }
       }
       final need = want.where((id) => downloaded[id] != catalog[id]!.revision).toList()
-        ..sort((a, b) => catalog[a]!.artist.compareTo(catalog[b]!.artist));
+        ..sort((a, b) => compareText(catalog[a]!.artist, catalog[b]!.artist));
       final total = sizeOf(need);
       var done = 0, bytes = 0, failed = 0;
       var current = '';

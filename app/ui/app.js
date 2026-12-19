@@ -536,7 +536,7 @@ function ipodWatch() {
   }, 700);
 }
 function fixLibrary() {
-  startTool("fix_library", (r) => ($("tool-state").textContent = r.error ? "Failed: " + r.error : `Updated ${r.updated} song(s).`));
+  startTool("fix_library", (r) => ($("tool-state").textContent = r.error ? "Failed: " + r.error : `Done: ${r.albums || 0} album name(s) filled in, ${r.covers || 0} cover(s) made smaller, levelling/lyrics added to ${r.updated} song(s).`));
 }
 function findDupes() {
   $("dupes").innerHTML = '<div class="empty">Looking...</div>';

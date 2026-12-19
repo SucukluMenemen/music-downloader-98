@@ -47,7 +47,7 @@
         <hr>
         <div onclick="tab('library');ipodSync()">Sync to iPod (Rockbox)</div>
         <div onclick="tab('library');findDupes()">Find duplicate songs</div>
-        <div onclick="tab('library');fixLibrary()">Add volume levelling + lyrics to existing songs</div>
+        <div onclick="tab('library');fixLibrary()">Fix existing songs (albums, covers, levelling, lyrics)</div>
         <div onclick="tab('library');badFiles()">Check for bad songs (cut off, silent, fake 320)</div>
         <div onclick="tab('library');api('smart_playlists')">Rebuild smart playlists</div>
         <div onclick="tab('discover');discover()">Discover new music</div>
@@ -239,7 +239,7 @@
         <div class="row"><button onclick="loadSmart()">Show smart playlists</button><span class="hint">Tick the ones you want built and copied to the iPod. Click a name to see its songs.</span></div>
         <div id="smart" class="smart"></div>
       </fieldset>
-      <div class="row"><button onclick="findDupes()">Find duplicate songs</button><button onclick="badFiles()">Check for bad songs</button><button onclick="fixLibrary()">Add volume levelling + lyrics to existing songs</button>
+      <div class="row"><button onclick="findDupes()">Find duplicate songs</button><button onclick="badFiles()">Check for bad songs</button><button onclick="fixLibrary()" title="Fills in missing album names, makes huge covers small for the iPod, adds volume levelling and lyrics">Fix existing songs</button>
         <span id="tool-state" class="hint grow"></span><button id="tool-stop" class="small" onclick="api('tool_cancel')" hidden>Stop</button></div>
       <div id="dupes" class="sunken scroll"><div class="empty">Find duplicate songs, or check for bad ones (cut off, silent, or a "320 kbps" file that is really 128).</div></div>
     </section>
