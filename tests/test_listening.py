@@ -164,6 +164,46 @@ class IsolatedLibrary(unittest.TestCase):
             lib.path(key)
         self.assertEqual(lib.catalog()["tracks"],[])
 
+    def test_tags_are_read_once_and_again_after_a_change(self):
+        song = self.root / "Mira" / "Light" / "Dusk.mp3"
+        song.parent.mkdir(parents=True)
+        song.write_bytes(b"music")
+        reads = []
+        def fake_tags(path, modified):
+            reads.append(path)
+            return dict(title="Dusk", artist="Mira", duration=1)
+        with patch.object(listening, "_tags", fake_tags):
+            self.assertEqual(listening.ListeningLibrary(self.worker).catalog()["tracks"][0]["title"], "Dusk")
+            # A restart reads the cache, not the file.
+            self.assertEqual(listening.ListeningLibrary(self.worker).catalog()["tracks"][0]["artist"], "Mira")
+            self.assertEqual(len(reads), 1)
+            song.write_bytes(b"changed music")
+            listening.ListeningLibrary(self.worker).catalog()
+            self.assertEqual(len(reads), 2)
+            # A missing folder (unplugged drive) keeps the cache.
+            moved = self.data / "away"
+            self.root.rename(moved)
+            self.assertEqual(listening.ListeningLibrary(self.worker).catalog()["tracks"], [])
+            moved.rename(self.root)
+            listening.ListeningLibrary(self.worker).catalog()
+            self.assertEqual(len(reads), 2)
+
+    @unittest.skipUnless(sys.platform == "win32", "junctions are Windows only")
+    def test_junction_out_of_the_folder_is_skipped(self):
+        import subprocess
+        outside = self.data / "outside"
+        outside.mkdir()
+        (outside / "private.mp3").write_bytes(b"private")
+        self.root.mkdir()
+        (self.root / "inner").mkdir()
+        (self.root / "inner" / "song.mp3").write_bytes(b"music")
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(self.root / "escape"), str(outside)],
+                       check=True, capture_output=True)
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(self.root / "alias"), str(self.root / "inner")],
+                       check=True, capture_output=True)
+        found = {p.name for p, _, _ in listening.local_files(self.root, {})}
+        self.assertEqual(found, {"song.mp3"})
+
     def test_unreadable_state_preserved(self):
         for name in ("downloads", "listening"):
             (self.data / (name+".json")).write_text("bad json")

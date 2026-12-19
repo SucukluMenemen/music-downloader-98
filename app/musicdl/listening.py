@@ -1,11 +1,15 @@
 """Read the local music folder. Playback state belongs to this profile, never to the audio tags."""
 import base64
+import contextlib
 import functools
 import hashlib
 import io
 import json
 import os
 from pathlib import Path
+import sqlite3
+import stat as stat_module
+from stat import S_ISREG
 import sys
 import tempfile
 import unicodedata
@@ -52,23 +56,39 @@ def local_files(root, indexed):
     # directories (especially .incomplete) to avoid exposing temporary files.
     known = {_alias(p): meta for p, meta in indexed.items()} if sys.platform == "darwin" else {}
     parents = {path_key(folder) for p in indexed for folder in Path(p).parents}
+    wanted = AUDIO | LISTS
+
+    def contained(folder):
+        # Symlinked folders are skipped. A Windows junction (or other reparse point) is not a
+        # symlink to os.walk, so only those pay for the full path check. A plain folder inside
+        # a folder that is within root is within root too, so plain folders need no check.
+        try:
+            info = os.lstat(folder)
+        except OSError:
+            return False
+        if stat_module.S_ISLNK(info.st_mode):
+            return False
+        if getattr(info, "st_file_attributes", 0) & 0x400:  # FILE_ATTRIBUTE_REPARSE_POINT
+            return is_within(folder, root)
+        return True
+
     for folder, dirs, names in os.walk(root):
-        dirs[:] = [d for d in dirs if d != ".incomplete" and not os.path.islink(os.path.join(folder, d))
-                   and (not d.startswith(".") or path_key(Path(folder, d)) in parents)]
+        dirs[:] = [d for d in dirs if d != ".incomplete"
+                   and (not d.startswith(".") or path_key(Path(folder, d)) in parents)
+                   and contained(os.path.join(folder, d))]
         for name in names:
+            if os.path.splitext(name)[1].lower() not in wanted:
+                continue
             path = Path(folder, name)
             meta = indexed.get(str(path)) or (known.get(_alias(path)) if known else None)
             if name.startswith(".") and not meta:
                 continue
-            if path.suffix.lower() not in AUDIO | LISTS or path.is_symlink() or not path.is_file():
-                continue
-            if not is_within(path, root):
-                continue
             try:
-                stat = path.stat()
+                stat = path.lstat()
             except OSError:
                 continue
-            if not stat.st_size:
+            # lstat: a symlinked file is never a regular file here, so it is skipped.
+            if not S_ISREG(stat.st_mode) or not stat.st_size:
                 continue
             yield path, stat, meta or {}
 
@@ -112,7 +132,6 @@ def _id(relative):
     return hashlib.sha256(relative.as_posix().encode("utf-8", "surrogatepass")).hexdigest()[:24]
 
 
-@functools.lru_cache(maxsize=8192)
 def _tags(path, modified):
     try:
         music = mutagen.File(path, easy=True)
@@ -122,6 +141,70 @@ def _tags(path, modified):
                 "duration": music.info.length}
     except (OSError, ValueError, mutagen.MutagenError, AttributeError, IndexError, TypeError):
         return {}
+
+
+class TagCache:
+    """Tags of songs the app did not download, remembered between launches.
+
+    Reading tags is by far the slowest part of a scan (about 11 ms a song), so a song is read
+    again only when its size or modification time changes. Lives in the profile's SQLite
+    database, which is meant to become the one store for app state."""
+
+    def __init__(self, path):
+        self.path = Path(path)
+        self.rows = {}
+        self.seen = set()
+        self.changed = {}
+        try:
+            with self._connect() as db:
+                for key, modified, size, tags in db.execute("SELECT path, mtime_ns, size, tags FROM file_tags"):
+                    self.rows[key] = (modified, size, tags)
+        except (sqlite3.Error, OSError):
+            self.rows = {}
+
+    @contextlib.contextmanager
+    def _connect(self):
+        db = sqlite3.connect(self.path, timeout=5)
+        try:
+            db.execute("PRAGMA journal_mode=WAL")
+            db.execute("CREATE TABLE IF NOT EXISTS file_tags (path TEXT PRIMARY KEY, mtime_ns INTEGER NOT NULL,"
+                       " size INTEGER NOT NULL, tags TEXT NOT NULL)")
+            with db:  # one transaction, committed on success
+                yield db
+        finally:
+            db.close()
+
+    def keep(self, path):
+        """The file is still here (its tags came from the download index this time)."""
+        self.seen.add(path_key(path))
+
+    def get(self, path, stat):
+        key = path_key(path)
+        self.seen.add(key)
+        row = self.rows.get(key)
+        if row and row[0] == stat.st_mtime_ns and row[1] == stat.st_size:
+            try:
+                return json.loads(row[2])
+            except ValueError:
+                pass
+        meta = _tags(path, stat.st_mtime_ns)
+        # Unreadable files are remembered too (as {}), so they do not slow every scan.
+        self.changed[key] = (stat.st_mtime_ns, stat.st_size, json.dumps(meta, ensure_ascii=False))
+        return meta
+
+    def save(self, root):
+        # Forget songs that left this folder, but not when the folder is missing (unplugged drive).
+        prefix = path_key(root) + os.sep
+        gone = [k for k in self.rows if self.seen and k not in self.seen and k.startswith(prefix)]
+        if not self.changed and not gone:
+            return
+        try:
+            with self._connect() as db:
+                db.executemany("INSERT OR REPLACE INTO file_tags VALUES (?, ?, ?, ?)",
+                               [(k, *v) for k, v in self.changed.items()])
+                db.executemany("DELETE FROM file_tags WHERE path = ?", [(k,) for k in gone])
+        except (sqlite3.Error, OSError):
+            pass  # The cache only saves time. A failed write must not stop the library.
 
 
 @functools.lru_cache(maxsize=128)
@@ -218,14 +301,17 @@ class ListeningLibrary:
         with self.engine._store_lock:
             indexed = self.engine.library.copy()
         tracks, paths, files = [], {}, []
+        cache = TagCache(Path(DATA_DIR, "md98.sqlite"))
         for path, stat, meta in local_files(root, indexed):
             key = _id(path.relative_to(root))
             added = getattr(stat, "st_birthtime", stat.st_mtime)
             if path.suffix.lower() in LISTS:
                 files.append((path, key, added))
                 continue
-            if not meta:
-                meta = _tags(path, stat.st_mtime_ns)
+            if meta:
+                cache.keep(path)
+            else:
+                meta = cache.get(path, stat)
                 if not meta:
                     continue
             artist = meta.get("artist") or "Unknown artist"
@@ -239,6 +325,7 @@ class ListeningLibrary:
                                disc=_number(meta.get("disc_no") or meta.get("discnumber")),
                                duration=meta.get("duration") or 0, added=meta.get("added") or added,
                                quality=meta.get("quality") or path.suffix[1:].upper(), revision=str(stat.st_mtime_ns)))
+        cache.save(root)
         by_path = playlist_lookup({path_key(p): k for k, p in paths.items()})
         playlists = []
         for path, key, added in files:
