@@ -186,6 +186,7 @@ function headHtml(j) {
         ${window.listening && done ? `<button class="small" title="Play downloaded tracks in order" onclick="listening.playDownload(${j.id})">▶ Play</button>` : ""}
         ${j.folder ? `<button class="small" onclick="api('open_folder', ${esc(JSON.stringify(j.folder))})">Open folder</button>` : ""}
         ${!inactive && j.counts.Interrupted ? `<button class="small" onclick="api('retry', ${j.id}, true).then(refresh)">Resume unfinished</button>` : ""}
+        ${j.restored && j.kind === "upgrade" && j.counts.Interrupted ? `<button class="small" title="An upgrade can't continue after the app was closed. This starts it again; songs already upgraded are not touched." onclick="api('start_upgrade', ${esc(JSON.stringify(j.url.endsWith(':mp3') ? 'mp3' : 'flac'))}).then(() => api('remove', ${j.id})).then(refresh)">Start again</button>` : ""}
         ${j.restored && !j.kind && !j.cancelled ? `<button class="small" onclick="api('add', ${esc(JSON.stringify(j.url))}).then(() => api('remove', ${j.id})).then(refresh)">Retry link</button>` : ""}
         ${!inactive && !j.counts.Interrupted && (failed || j.counts.Cancelled || j.counts.Missing) && !active ? `<button class="small" onclick="api('retry', ${j.id}).then(refresh)">Retry failed/skipped</button>` : ""}
         ${active && !j.cancelled ? `<button class="small" onclick="api('pause', ${j.id}, ${!j.paused}).then(refresh)">${j.paused ? "Resume" : "Pause"}</button>` : ""}
