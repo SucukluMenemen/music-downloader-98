@@ -329,6 +329,7 @@ fn seed_music(music: &Path, ffmpeg: &Path) -> R<()> {
 // ---------------------------------------------------------------------------- packaged app check
 fn check(tools: &Path, app: &Path, music: Option<PathBuf>) -> R<()> {
     let tools = tools.canonicalize().map_err(|e| format!("{}: {e}", tools.display()))?;
+    let app = &std::path::absolute(app).map_err(|e| e.to_string())?; // it is started from another folder
     let profile = md98_core::tempdir("md98-check-")?;
     let system_path = if cfg!(windows) {
         let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());

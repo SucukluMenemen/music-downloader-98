@@ -260,6 +260,7 @@ pub fn open_path(path: &Path, reveal: bool) -> Result<(), String> {
     let path = crate::paths::strip_verbatim(path.canonicalize().map_err(|_| "File not found.".to_string())?);
     let mut cmd = if cfg!(windows) {
         if reveal {
+            #[cfg_attr(not(windows), allow(unused_mut))]
             let mut c = std::process::Command::new("explorer");
             // Explorer wants only the path in quotes; quoting the whole argument opens Documents
             #[cfg(windows)]
