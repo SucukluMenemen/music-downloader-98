@@ -29,7 +29,7 @@ fn tools_dir(resources: Option<&Path>) -> Option<PathBuf> {
     let dir = exe.parent()?;
     let mut places: Vec<PathBuf> = resources.map(|r| vec![r.join("tools"), r.join("engine/tools")]).unwrap_or_default();
     places.extend([dir.join("tools"), dir.join("../lib/music-downloader-98/tools"), dir.join("../Resources/tools")]);
-    places.into_iter().find(|d| d.is_dir()).map(|d| md98_core::paths::absolute(&d))
+    places.into_iter().find(|d| d.is_dir()).map(|d| md98_core::paths::strip_verbatim(md98_core::paths::absolute(&d)))
 }
 
 fn open_engine(resources: Option<&Path>, portable_dir: Option<&Path>, connect: bool) -> Result<Arc<Engine>, String> {
@@ -140,6 +140,11 @@ async fn desktop(
                 .map_err(|e| e.to_string())
         }
         #[cfg(feature = "ui-smoke")]
+        "test_log" => {
+            eprintln!("UI: {}", args.first().and_then(Value::as_str).unwrap_or_default());
+            return Ok(Value::Null);
+        }
+        #[cfg(feature = "ui-smoke")]
         "test_finished" => {
             eprintln!("Webview smoke: {}", args[0]);
             window
@@ -233,7 +238,11 @@ fn main() {
     #[cfg(feature = "ui-smoke")]
     let builder = builder.on_page_load(|view, payload| {
         if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished) {
-            view.eval(include_str!("../../tests/webview.js")).unwrap();
+            // MD98_UI_SCRIPT runs another script instead, for a manual walk through the screens
+            let script = std::env::var_os("MD98_UI_SCRIPT")
+                .and_then(|p| std::fs::read_to_string(p).ok())
+                .unwrap_or_else(|| include_str!("../../tests/webview.js").to_owned());
+            view.eval(&script).unwrap();
         }
     });
     builder
