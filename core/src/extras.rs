@@ -115,7 +115,23 @@ pub fn walk_audio(root: &Path, exts: &[&str], skip: &[&str]) -> Vec<PathBuf> {
     out
 }
 
-/// Groups of files (best first) that look like the same song.
+/// Which copy of a song to keep, lowest first: better sound, then a name without "(2)", then an
+/// album folder rather than Singles, then the larger file.
+fn keep_order(p: &Path) -> (std::cmp::Reverse<u32>, bool, bool, std::cmp::Reverse<u64>) {
+    static NUMBERED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s\(\d{1,2}\)$").unwrap());
+    let quality = crate::tags::describe(p);
+    let sound = if ["FLAC", "WAVE", "AIFF", "APE", "WavPack"].iter().any(|l| quality.starts_with(l)) {
+        u32::MAX
+    } else {
+        (crate::tags::kbps(&quality) + 16) / 32 // 319 and 320 kbps are the same
+    };
+    let numbered = p.file_stem().is_some_and(|s| NUMBERED.is_match(&s.to_string_lossy()));
+    let single = p.parent().and_then(Path::file_name).is_some_and(|d| d.eq_ignore_ascii_case("Singles"));
+    let size = std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
+    (std::cmp::Reverse(sound), numbered, single, std::cmp::Reverse(size))
+}
+
+/// Groups of files (the one to keep first) that look like the same song.
 pub fn find_duplicates(root: &Path, cancelled: &dyn Fn() -> bool) -> Vec<Vec<PathBuf>> {
     let mut groups: BTreeMap<String, Vec<PathBuf>> = BTreeMap::new();
     for p in walk_audio(root, AUDIO_EXT, &["Playlists"]) {
@@ -126,12 +142,11 @@ pub fn find_duplicates(root: &Path, cancelled: &dyn Fn() -> bool) -> Vec<Vec<Pat
             groups.entry(k).or_default().push(p);
         }
     }
-    let size = |p: &PathBuf| std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
     let mut out: Vec<Vec<PathBuf>> = groups
         .into_values()
         .filter(|g| g.len() > 1)
         .map(|mut g| {
-            g.sort_by_key(|p| std::cmp::Reverse(size(p)));
+            g.sort_by_cached_key(|p| keep_order(p));
             g
         })
         .collect();

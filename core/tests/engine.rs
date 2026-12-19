@@ -162,3 +162,18 @@ fn removing_duplicates_keeps_playlists_working() {
     e.shutdown();
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn duplicates_keep_the_plain_name_and_the_album() {
+    let dir = folder("keep");
+    let song: &[(&[u8; 4], &[u8])] = &[(b"TIT2", b"\0Dusk"), (b"TPE1", b"\0Mira")];
+    // the numbered and Singles copies are larger, but the sound is the same
+    for (name, frames) in [("Light/Dusk.mp3", 200), ("Light/Dusk (2).mp3", 204), ("Light/Dusk (3).mp3", 206), ("Singles/Dusk.mp3", 208)] {
+        mp3(&dir.join("Mira").join(name), song, frames);
+    }
+    let groups = md98_core::extras::find_duplicates(&dir, &|| false);
+    assert_eq!(groups.len(), 1);
+    let names: Vec<_> = groups[0].iter().map(|p| p.strip_prefix(dir.join("Mira")).unwrap().to_string_lossy().replace('\\', "/")).collect();
+    assert_eq!(names, ["Light/Dusk.mp3", "Singles/Dusk.mp3", "Light/Dusk (3).mp3", "Light/Dusk (2).mp3"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}

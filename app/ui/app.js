@@ -535,7 +535,7 @@ function ipodWatch() {
 function fixLibrary() {
   startTool("fix_library", (r) => ($("tool-state").textContent = r.error ? "Failed: " + r.error : `Done: ${r.albums || 0} album name(s) filled in, ${r.covers || 0} cover(s) made smaller, levelling/lyrics added to ${r.updated} song(s).`));
 }
-// Duplicates: the first (largest) copy of each song stays; the others can be ticked and removed together.
+// Duplicates: the first copy of each song stays; the others can be ticked and removed together.
 function findDupes() {
   $("dupes").innerHTML = '<div class="empty">Looking...</div>';
   startTool("duplicates", (r) => {
@@ -548,7 +548,7 @@ function drawDupes() {
   if (!g.length) return ($("dupes").innerHTML = '<div class="empty">No duplicates found.</div>');
   $("dupes").innerHTML = `<div class="row dupe-tools"><button id="dupes-go" onclick="trashDupes()"></button>
       <button onclick="tickDupes(true)">Tick all extra copies</button><button onclick="tickDupes(false)">Untick all</button>
-      <span class="hint">The bold copy is the largest file and stays. Copies with another length may be another version, so they aren't ticked.</span></div>
+      <span class="hint">The bold copy stays: best quality first, then the one without (2) in its name, then the album folder. Copies with another length may be another version, so they aren't ticked.</span></div>
     <table class="list"><thead><tr><th style="width:26px"></th><th>File</th><th style="width:130px">Quality</th><th style="width:54px">Length</th><th style="width:70px">Size</th><th style="width:74px"></th></tr></thead><tbody>` +
     g.map((grp, a) => grp.map((f, b) => `<tr${b === 0 ? ' style="font-weight:bold"' : ""} title="${esc(f.path)}">
       <td><input type="checkbox" aria-label="Remove this copy" data-a="${a}" data-b="${b}" ${f.on ? "checked" : ""} onchange="_dupes[${a}][${b}].on = this.checked; countDupes()"></td>

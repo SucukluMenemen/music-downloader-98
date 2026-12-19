@@ -34,7 +34,7 @@ body[data-theme]:not([data-theme=win98]) {
   background: var(--t-desk);
 }
 body[data-theme]:not([data-theme=win98]) :is(body, input, button, select, textarea) { font-family: var(--t-font); font-size: 12px; color: var(--t-text); }
-body[data-theme]:not([data-theme=win98]) :is(.window, .tab-body, .job-head, table.list th, menu[role=tablist] li, .menu-items, legend, button) {
+body[data-theme]:not([data-theme=win98]) :is(.window, .tab-body, .job-head, .dupe-tools, table.list th, menu[role=tablist] li, .menu-items, legend, button) {
   background: var(--t-face); color: var(--t-on-face, var(--t-text));
 }
 body[data-theme]:not([data-theme=win98]) :is(.sunken, .progress, input[type=text], input[type=password], input[type=number], input[type=checkbox], select) {
