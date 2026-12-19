@@ -232,7 +232,7 @@ fn ipod_plays_and_ratings_reach_the_library() {
     assert_eq!(got("Dusk"), (2, 0), "another folder on the iPod");
     assert_eq!(got("Dawn"), (3, 6), "the export file, and not the removed entry");
     assert_eq!(song("Dusk")["quality"], json!("MP3 128k"));
-    assert_eq!(import(), 0, "nothing is counted twice");
+    assert_eq!(import(), (0, 2, 1), "nothing is counted twice");
     // a rating chosen here stays until the iPod's changes
     let id = song("Sigara")["id"].clone();
     assert_eq!(api::call(&e, "song_mark", &[id.clone(), json!("rate:4")]).unwrap(), json!(4));

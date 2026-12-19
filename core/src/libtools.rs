@@ -69,8 +69,9 @@ fn rockbox_database(dir: &Path) -> Vec<(String, i64, i64)> {
 ///   .rockbox/playback.log            one line per play (Settings > Playback > Logging)
 ///   .rockbox/database_*.tcd          its database (Settings > General > Database)
 ///   .rockbox/database_changelog.txt  play counts and ratings (Database > Export Modifications)
-/// Only the new part of playback.log is read each time. Returns how many plays were added.
-pub fn import_plays(store: &Store, drive: &Path) -> Result<u64, String> {
+/// Only the new part of playback.log is read each time. Returns how many plays were added,
+/// how many songs Rockbox's database has (0: none, or it can't be read) and how many are rated.
+pub fn import_plays(store: &Store, drive: &Path) -> Result<(u64, usize, usize), String> {
     let mut songs: HashMap<String, (i64, i64, Option<i64>)> = {
         let conn = store.conn();
         let mut stmt = conn.prepare("SELECT song, plays, last, rating FROM ipod_plays").map_err(|e| e.to_string())?;
@@ -127,7 +128,10 @@ pub fn import_plays(store: &Store, drive: &Path) -> Result<u64, String> {
             // its "lastplayed" is a running number, not a time
         }
     }
-    for (path, plays, rating) in rockbox_database(&drive.join(".rockbox")) {
+    let database = rockbox_database(&drive.join(".rockbox"));
+    let known = database.len();
+    let rated = database.iter().filter(|s| s.2 > 0).count();
+    for (path, plays, rating) in database {
         let Some(k) = music_key(&path) else { continue };
         if plays == 0 && rating == 0 && !songs.contains_key(&k) {
             continue;
@@ -148,7 +152,7 @@ pub fn import_plays(store: &Store, drive: &Path) -> Result<u64, String> {
             Ok(())
         })
         .map_err(|e| e.to_string())?;
-    Ok(added)
+    Ok((added, known, rated))
 }
 
 /// Plays (here and on the iPod) and rating of every song, by its path in the library.

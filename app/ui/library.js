@@ -196,16 +196,24 @@ const library = (() => {
     return button("star","star",(t.starred ? "Unstar " : "Star ") + t.title,{id:t.id, pressed:!!t.starred, size:17});
   }
 
+  // Five stars in halves: each half is one of Rockbox's ten points.
+  const starText = n => n ? n / 2 + (n === 2 ? " star" : " stars") : "No rating";
   function rate(t) {
-    const text = t.rating ? t.rating + " out of 10" : "not rated";
-    return `<button class="p-rate" data-do="rate" data-id="${t.id}" title="Rating: ${text}. Click to change" aria-label="Rating of ${esc(t.title)}: ${text}">${t.rating || "–"}</button>`;
+    return `<button class="p-rate" data-do="rate" data-id="${t.id}" title="${starText(t.rating)}. Click a star, or its left side for half; click the same spot again to clear" aria-label="Rating of ${esc(t.title)}: ${starText(t.rating)}"><span class="p-stars">★★★★★<span style="width:${t.rating * 10}%">★★★★★</span></span></button>`;
   }
-  function rateMenu(trigger, t, event) {
-    showMenu(trigger, [10,9,8,7,6,5,4,3,2,1,0].map(n => ["star", (n ? n + " / 10" : "No rating") + (n === t.rating ? " ✓" : ""), async () => {
+  function starsAt(b, event) {
+    const box = b.querySelector(".p-stars").getBoundingClientRect();
+    return Math.max(1, Math.min(10, Math.ceil((event.clientX - box.left) / box.width * 10)));
+  }
+  async function setRating(t, n) {
+    try {
       t.rating = await api("song_mark", t.id, "rate:" + n);
       content.querySelectorAll(`[data-do="rate"][data-id="${t.id}"]`).forEach(b => {b.outerHTML = rate(t);});
       if (sort === "rating") render(false);
-    }]), event);
+    } catch (error) { notify(error); }
+  }
+  function rateMenu(trigger, t, event) {
+    showMenu(trigger, [10,9,8,7,6,5,4,3,2,1,0].map(n => ["star", starText(n) + (n === t.rating ? " ✓" : ""), () => setRating(t, n)]), event);
   }
 
   function songRow(t, n) {
@@ -418,12 +426,29 @@ const library = (() => {
         break;
       case "play-all": listener.start(selectedIds(),0,false); break;
       case "shuffle-all": listener.start(selectedIds(),null,true); break;
-      case "rate": rateMenu(b,tracks.get(id)); break;
+      case "rate": {
+        const t = tracks.get(id);
+        if (!event.detail) { rateMenu(b,t); break; } // from the keyboard: choose from a list
+        const n = starsAt(b,event);
+        setRating(t, n === t.rating ? 0 : n);
+        break;
+      }
       case "star": starTrack(tracks.get(id)); break;
       case "more": songMenu(b,tracks.get(id)); break;
       case "artist": go("artists",id); break;
       case "album": go("albums",id); break;
     }
+  });
+
+  // show the stars a click would give
+  const preview = (b, n) => { b.querySelector(".p-stars > span").style.width = n * 10 + "%"; };
+  content.addEventListener("mousemove", event => {
+    const b = event.target.closest(".p-track .p-rate");
+    if (b) preview(b, starsAt(b,event));
+  });
+  content.addEventListener("mouseout", event => {
+    const b = event.target.closest(".p-track .p-rate");
+    if (b && !b.contains(event.relatedTarget)) preview(b, tracks.get(b.dataset.id)?.rating || 0);
   });
 
   content.addEventListener("contextmenu", event => {

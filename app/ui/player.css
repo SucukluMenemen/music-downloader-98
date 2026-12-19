@@ -123,7 +123,7 @@ body[data-theme=win98] #tab-listen {box-shadow:var(--sunken);padding:2px;border:
 #listen-results {flex:1;overflow:auto;padding:0 var(--p-gutter) 14px;min-height:0;scroll-padding-top:34px}
 #listen-results:focus {outline:0}
 #listen-results .p-row {
-  display:grid;grid-template-columns:38px minmax(135px,1.3fr) minmax(95px,1fr) 54px 48px 48px 30px 28px;
+  display:grid;grid-template-columns:38px minmax(135px,1.3fr) minmax(95px,1fr) 54px 48px 92px 30px 28px;
   align-items:center; gap:10px; padding:0 8px; height:55px; border-bottom:1px solid var(--p-line);
   color:var(--p-muted);font-variant-numeric:tabular-nums;
 }
@@ -139,6 +139,8 @@ body[data-theme=win98] #tab-listen {box-shadow:var(--sunken);padding:2px;border:
 #listen-results .p-track .p-icon {width:28px;height:28px}
 #listen-results :is(.p-album,.p-by,.p-name) {line-height:1.3}
 #listen-results .p-rate {text-align:center;justify-content:center;font-size:12px;padding:0}
+.p-stars {position:relative;display:inline-block;font:16px/1 "Segoe UI Symbol","Apple Symbols","DejaVu Sans",sans-serif;color:var(--p-line);white-space:nowrap;cursor:pointer}
+.p-stars > span {position:absolute;left:0;top:0;overflow:hidden;color:var(--p-accent);pointer-events:none}
 #listen-results.p-cards {display:grid;grid-template-columns:repeat(auto-fill,minmax(133px,1fr));gap:22px 18px;align-content:start;padding-top:4px;padding-bottom:24px}
 #listen-results .p-card {display:block;min-width:0}
 #listen-results .p-card-art {display:block;aspect-ratio:1;margin-bottom:10px;box-shadow:0 2px 6px #0001;overflow:hidden;border-radius:var(--p-radius)}
@@ -241,7 +243,7 @@ body:has(#player.p-expanded) #up-next {bottom:24px;max-height:calc(100vh - 90px)
 .p-queue-empty {color:var(--p-muted);text-align:center}
 #listen-message {position:fixed;z-index:70;bottom:105px;left:50%;transform:translateX(-50%);background:var(--p-fg);color:var(--p-bg);padding:10px 18px;box-shadow:0 5px 25px #0003;border-radius:max(6px,var(--p-radius));max-width:80vw;pointer-events:none}
 @media (max-width:890px) {
-  #listen-results .p-row {grid-template-columns:38px minmax(100px,1fr) 44px 43px 44px 28px 28px;gap:6px}
+  #listen-results .p-row {grid-template-columns:38px minmax(100px,1fr) 44px 43px 80px 28px 28px;gap:6px}
   #listen-results .p-row .p-album {display:none}
   #listen-results.p-cards {grid-template-columns:repeat(auto-fill,minmax(115px,1fr));gap:16px 12px}
   #tab-listen #listen-heading {padding-block:12px}

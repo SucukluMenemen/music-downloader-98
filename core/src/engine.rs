@@ -1850,8 +1850,8 @@ impl Engine {
     pub fn refresh_playlists(&self, drive: Option<&Path>) -> Result<(), String> {
         if let Some(d) = drive {
             match libtools::import_plays(&self.store, d) {
-                Ok(n) if n > 0 => self.log(format!("iPod: read {n} new play(s).")),
-                Ok(_) => {}
+                Ok((n, 0, _)) => self.log(format!("iPod: read {n} new play(s). No Rockbox database was found that could be read, so no ratings (on the iPod: Settings > General Settings > Database > Initialize Now).")),
+                Ok((n, known, rated)) => self.log(format!("iPod: read {n} new play(s). Its database has {known} song(s), {rated} with a rating.")),
                 Err(e) => self.log(format!("Couldn't read play counts from the iPod: {e}")),
             }
         }
