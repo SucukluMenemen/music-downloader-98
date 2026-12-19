@@ -115,10 +115,32 @@ class DesktopApi(Api):
             return {"ok": False, "msg": str(ex)}
 
 
-def serve():
-    # Keep third party prints and child process output out of the protocol.
+def private_stdio():
+    """Take the protocol pipes for ourselves and give everything else harmless stand-ins.
+
+    Helper programs (ffmpeg, aria2c, deno, ...) inherit stdin and stdout. Some read stdin, and
+    a few bytes taken from the middle of a request left a broken line that stopped the engine.
+    Our copies are not inheritable; fd 0 becomes the null device and fd 1 points at stderr."""
+    commands = os.fdopen(os.dup(0), "rb")
     output = os.fdopen(os.dup(1), "w", encoding="utf-8")
+    null = os.open(os.devnull, os.O_RDONLY)
+    os.dup2(null, 0)
+    os.close(null)
     os.dup2(2, 1)
+    if os.name == "nt":
+        # Child processes get GetStdHandle(), which dup2 may leave on the old pipe.
+        import ctypes
+        import msvcrt
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.SetStdHandle.argtypes = (ctypes.c_uint32, ctypes.c_void_p)
+        kernel32.SetStdHandle(-10 & 0xFFFFFFFF, msvcrt.get_osfhandle(0))  # STD_INPUT_HANDLE
+        kernel32.SetStdHandle(-11 & 0xFFFFFFFF, msvcrt.get_osfhandle(1))  # STD_OUTPUT_HANDLE
+    sys.stdin = open(os.devnull, encoding="utf-8")
+    return commands, output
+
+
+def serve():
+    commands, output = private_stdio()
     write_lock = threading.Lock()
     api = DesktopApi(Engine())
 
@@ -137,10 +159,22 @@ def serve():
 
     # A browser login or a long library scan must not block pause and cancel.
     pool = ThreadPoolExecutor(max_workers=6)
+    reason = "the app closed"
     try:
-        for line in sys.stdin.buffer:
-            pool.submit(respond, json.loads(line))
+        for line in commands:
+            try:
+                message = json.loads(line)
+            except ValueError:
+                # Never stop the engine (and every download) over one unreadable request.
+                api._e.log(f"Engine: ignored an unreadable request ({line[:60]!r}).")
+                continue
+            pool.submit(respond, message)
+    except BaseException as exc:
+        import traceback
+        reason = "".join(traceback.format_exception(exc))
+        raise
     finally:
+        api._e.log("Engine stopping: " + reason)
         pool.shutdown(wait=False, cancel_futures=True)
         hard_exit(api._e)
 
