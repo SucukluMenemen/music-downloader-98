@@ -52,30 +52,30 @@ jobs:
         run: choco install ffmpeg -y --no-progress
       - name: Linux Rust tests and real WebKit smoke
         if: runner.os == 'Linux'
-        run: bash tests/linux/run.sh
+        run: bash tests/ci-run.sh bash tests/linux/run.sh
       - name: Windows Rust tests and real WebView2 smoke
         if: runner.os == 'Windows'
-        shell: pwsh
-        run: ./tests/windows/run.ps1
+        shell: bash
+        run: bash tests/ci-run.sh pwsh -NoProfile -File tests/windows/run.ps1
       - name: Build Windows standard and portable archives
         if: runner.os == 'Windows' && (github.event_name == 'release' || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/tauri-desktop' || contains(github.event.head_commit.message, '[packages]'))
-        shell: pwsh
-        run: ./packaging/windows/build.ps1
+        shell: bash
+        run: bash tests/ci-run.sh pwsh -NoProfile -File packaging/windows/build.ps1
       - uses: denoland/setup-deno@v2
         if: runner.os == 'Linux' && (github.event_name == 'release' || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/tauri-desktop' || contains(github.event.head_commit.message, '[packages]'))
         with:
           deno-version: v2.6.1
       - name: Build Linux AppImage and portable archive
         if: runner.os == 'Linux' && (github.event_name == 'release' || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/tauri-desktop' || contains(github.event.head_commit.message, '[packages]'))
-        run: bash packaging/linux/build.sh
+        run: bash tests/ci-run.sh bash packaging/linux/build.sh
       - name: macOS Rust tests
         if: runner.os == 'macOS'
-        run: cargo test --workspace --locked -j 2
+        run: bash tests/ci-run.sh cargo test --workspace --locked -j 2
       - name: macOS app and bundled media checks
         if: runner.os == 'macOS'
         run: |
-          ./build-mac.sh
-          bash tests/mac_release.sh
+          bash tests/ci-run.sh ./build-mac.sh
+          bash tests/ci-run.sh bash tests/mac_release.sh
       - name: Collect native packages
         if: github.event_name == 'release' || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/tauri-desktop' || contains(github.event.head_commit.message, '[packages]')
         uses: actions/upload-artifact@v4
