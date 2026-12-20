@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+set -euo pipefail
+APPDIR=${APPDIR:-$(cd -- "$(dirname -- "$0")" && pwd)}
+export APPDIR
+export PATH="$APPDIR/usr/lib/music-downloader-98/tools:$PATH"
+export LD_LIBRARY_PATH="$APPDIR/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export XDG_DATA_DIRS="$APPDIR/usr/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+export GSETTINGS_SCHEMA_DIR="$APPDIR/usr/share/glib-2.0/schemas"
+export GIO_MODULE_DIR="$APPDIR/usr/lib/gio/modules"
+export WEBKIT_EXEC_PATH="$APPDIR/usr/lib/webkit2gtk-4.1"
+export WEBKIT_INJECTED_BUNDLE_PATH="$APPDIR/usr/lib/webkit2gtk-4.1/injected-bundle"
+# Loader caches contain absolute paths, so regenerate at the mounted location.
+for modules in "$APPDIR"/usr/lib/gdk-pixbuf-2.0/*/loaders; do
+    if [[ -d "$modules" ]]; then
+        export GDK_PIXBUF_MODULEDIR="$modules"
+        cache=${XDG_CACHE_HOME:-$HOME/.cache}/MusicDownloader98
+        mkdir -p "$cache"
+        export GDK_PIXBUF_MODULE_FILE="$cache/loaders.cache"
+        query="$APPDIR/usr/lib/gdk-pixbuf-2.0/gdk-pixbuf-query-loaders"
+        if [[ -x "$query" ]]; then
+            scratch=$(mktemp "$cache/loaders.XXXXXXXX")
+            "$query" > "$scratch"
+            mv "$scratch" "$GDK_PIXBUF_MODULE_FILE"
+        fi
+        break
+    fi
+done
+exec "$APPDIR/usr/bin/music-downloader-98" "$@"

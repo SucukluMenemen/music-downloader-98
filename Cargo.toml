@@ -1,0 +1,11 @@
+[workspace]
+members = ["core", "src-tauri", "xtask"]
+resolver = "2"
+
+[profile.dev]
+debug = 0
+incremental = false
+
+[profile.release]
+opt-level = "s"
+strip = "symbols"

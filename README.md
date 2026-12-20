@@ -1,6 +1,6 @@
 [![Music Downloader 98 for macOS, Windows and Linux](docs/site/images/cover.webp)](https://sucuklumenemen.github.io/music-downloader-98/)
 
-Paste a track, album or playlist link from Spotify, YouTube or Deezer. **Music Downloader 98** finds matching songs, adds tags and artwork, and saves them to your music folder.
+Paste a track, album or playlist link from Spotify, Apple Music, YouTube or Deezer. **Music Downloader 98** finds matching songs, adds tags and artwork, and saves them to your music folder.
 
 ## Download
 
@@ -27,7 +27,7 @@ For an **iPod running Rockbox**, open [iPod & Tools → Sync to iPod](docs/site/
 
 [Website](https://sucuklumenemen.github.io/music-downloader-98/) · [Player guide][player] · [Seven themes][themes] · [Build and test][build]
 
-The [v2 desktop app][source] uses Tauri and Rust with a bundled Python download engine. Its source is on `tauri-desktop`. The original Windows app remains on `main`.
+The [v2 desktop app][source] is one Rust program built with Tauri, with its own Soulseek client and a SQLite library. Its source is on `tauri-desktop`. The original Windows app remains on `main`.
 
 *Only download music you have permission to save.*
 

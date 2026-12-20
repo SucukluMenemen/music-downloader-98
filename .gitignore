@@ -1,11 +1,10 @@
-# Python
-__pycache__/
-*.pyc
 
 # Local data and logs (settings with Spotify/Soulseek credentials live in %APPDATA%, never here)
 *.log
 settings.json
 history.json
+downloads.json
+listening.json
 library.json
 plays.json
 discover.json
@@ -24,3 +23,11 @@ follow.json
 # Third-party tool binaries (download aria2 from https://github.com/aria2/aria2/releases)
 aria2-*/
 *.exe
+
+.DS_Store
+/src-tauri/target/
+/src-tauri/gen/
+/build/
+/dist/
+/target/
+/work/

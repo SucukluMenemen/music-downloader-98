@@ -34,7 +34,7 @@ body[data-theme]:not([data-theme=win98]) {
   background: var(--t-desk);
 }
 body[data-theme]:not([data-theme=win98]) :is(body, input, button, select, textarea) { font-family: var(--t-font); font-size: 12px; color: var(--t-text); }
-body[data-theme]:not([data-theme=win98]) :is(.window, .tab-body, .job-head, table.list th, menu[role=tablist] li, .menu-items, legend, button) {
+body[data-theme]:not([data-theme=win98]) :is(.window, .tab-body, .job-head, .dupe-tools, table.list th, menu[role=tablist] li, .menu-items, legend, button) {
   background: var(--t-face); color: var(--t-on-face, var(--t-text));
 }
 body[data-theme]:not([data-theme=win98]) :is(.sunken, .progress, input[type=text], input[type=password], input[type=number], input[type=checkbox], select) {
@@ -83,3 +83,70 @@ body[data-theme=wood] #main menu[role=tablist] li[aria-selected=true] { backgrou
 body[data-theme=wood] #main :is(.progress > div, .speed-bar > span) { background: linear-gradient(#e2bd62, #a8771f); }
 body[data-theme=wood] #main table.list tr:nth-child(even) td { background: #f4ead6; }
 body[data-theme=wood] #main table.list tr:hover td { background: var(--t-accent); color: var(--t-accent-text); }
+
+/* macOS: system typography, quiet surfaces, generous controls, native frame. */
+body:is([data-theme=macos], [data-theme=macos-dark]) {
+  --t-desk: #f5f5f7; --t-face: #f5f5f7; --t-field: #fff;
+  --t-text: #242426; --t-muted: #66666c; --t-accent: #007aff; --t-accent-text: #fff;
+  --t-title: #ececee; --t-line: #d7d7dc; --t-radius: 7px;
+  --t-font: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+  --t-good: #248a3d; --t-bad: #c62828; --t-row: #f5f5f8;
+  font-family: var(--t-font); font-size: 13px; color: var(--t-text); color-scheme: light;
+}
+body[data-theme=macos-dark] {
+  --t-desk: #202023; --t-face: #29292d; --t-field: #1e1e21;
+  --t-text: #f2f2f5; --t-muted: #aaaab2; --t-accent: #0a84ff; --t-title: #303034;
+  --t-line: #46464c; --t-good: #70d18a; --t-bad: #ff817c; --t-row: #26262a;
+  color-scheme: dark;
+}
+body:is([data-theme=macos], [data-theme=macos-dark]) #main { padding: 0; box-shadow: none; }
+body[data-native-frame=true] #main > .title-bar { display: none; }
+body:is([data-theme=macos], [data-theme=macos-dark]) :is(input, button, select, textarea) { font-family: var(--t-font); font-size: 13px; }
+body:is([data-theme=macos], [data-theme=macos-dark]) .title-bar { min-height: 36px; padding: 8px 12px; }
+body:is([data-theme=macos], [data-theme=macos-dark]) .title-bar-text { color: var(--t-text); }
+body:is([data-theme=macos], [data-theme=macos-dark]) .menubar { padding: 4px 12px; color: var(--t-text); }
+body:is([data-theme=macos], [data-theme=macos-dark]) .menu { border-radius: 5px; }
+body:is([data-theme=macos], [data-theme=macos-dark]) .menu-items { padding: 5px; box-shadow: 0 8px 28px #0003, 0 0 0 1px var(--t-line); }
+#theme-menu { padding: 0; }
+.menu-items #theme-menu:hover { background: transparent; color: inherit; }
+.menu-items #theme-menu > div[aria-checked=true]::before { content: "✓ "; }
+body:is([data-theme=macos], [data-theme=macos-dark]) .menu-items div { padding: 5px 14px; border-radius: 4px; }
+body:is([data-theme=macos], [data-theme=macos-dark]) .menu-items #theme-menu { padding: 0; }
+body:is([data-theme=macos], [data-theme=macos-dark]) .toolbar { padding: 10px 16px 14px; box-shadow: none; border-top: 0; gap: 8px; }
+body:is([data-theme=macos], [data-theme=macos-dark]) .toolbar > label { color: var(--t-muted); }
+body:is([data-theme=macos], [data-theme=macos-dark]) :is(input[type=text], input[type=password], input[type=number], select) { height: 29px; padding: 5px 8px; }
+body:is([data-theme=macos], [data-theme=macos-dark]) button { min-height: 28px; padding: 3px 12px; }
+body:is([data-theme=macos], [data-theme=macos-dark]) button:active { padding: 3px 12px; background: var(--t-row); }
+body:is([data-theme=macos], [data-theme=macos-dark]) button.default { background: var(--t-accent); color: #fff; box-shadow: none; }
+body:is([data-theme=macos], [data-theme=macos-dark]) button:disabled { opacity: .5; text-shadow: none; }
+body:is([data-theme=macos], [data-theme=macos-dark]) :is(button, input, select, [role=tab], [role=menuitemradio]):focus-visible { outline: 3px solid var(--t-accent); outline-offset: 3px; }
+body:is([data-theme=macos], [data-theme=macos-dark]) input[type=checkbox] { appearance: auto; accent-color: var(--t-accent); width: 15px; height: 15px; box-shadow: none; }
+body:is([data-theme=macos], [data-theme=macos-dark]) menu[role=tablist] { padding: 0 16px 12px; margin: 0; gap: 4px; flex-wrap: wrap; }
+body:is([data-theme=macos], [data-theme=macos-dark]) menu[role=tablist] li { padding: 6px 12px; margin: 0; border-radius: 6px; box-shadow: none; color: var(--t-muted); }
+body:is([data-theme=macos], [data-theme=macos-dark]) menu[role=tablist] li[aria-selected=true] { padding: 6px 12px; margin: 0; background: var(--t-field); color: var(--t-text); box-shadow: 0 1px 3px #0002, 0 0 0 1px var(--t-line); }
+body:is([data-theme=macos], [data-theme=macos-dark]) .tab-body { padding: 0 16px 12px; box-shadow: none; }
+body:is([data-theme=macos], [data-theme=macos-dark]) :is(.settings .row, .toolbar) { flex-wrap: wrap; }
+body:is([data-theme=macos], [data-theme=macos-dark]) .toolbar input { min-width: 180px; }
+body:is([data-theme=macos], [data-theme=macos-dark]) fieldset { padding: 16px; margin: 8px 1px 18px; }
+body:is([data-theme=macos], [data-theme=macos-dark]) legend { font-weight: 600; }
+body:is([data-theme=macos], [data-theme=macos-dark]) .settings .row { margin: 9px 0; }
+body:is([data-theme=macos], [data-theme=macos-dark]) .empty { padding: 64px 24px; line-height: 1.7; }
+body:is([data-theme=macos], [data-theme=macos-dark]) .job-head { height: 40px; box-shadow: 0 1px var(--t-line); }
+body:is([data-theme=macos], [data-theme=macos-dark]) table.list th { padding: 7px 8px; box-shadow: 0 1px var(--t-line); color: var(--t-muted); }
+body:is([data-theme=macos], [data-theme=macos-dark]) table.list td { height: 32px; padding: 4px 8px; }
+body:is([data-theme=macos], [data-theme=macos-dark]) table.list tr:nth-child(even) td { background: var(--t-row); }
+body:is([data-theme=macos], [data-theme=macos-dark]) table.list tr:hover td { background: var(--t-accent); color: #fff; }
+body:is([data-theme=macos], [data-theme=macos-dark]) :is(button.small, button.tiny) { min-height: 22px; height: auto; padding: 2px 6px; }
+body:is([data-theme=macos], [data-theme=macos-dark]) .status-bar { padding: 8px 16px; gap: 16px; border-top: 1px solid var(--t-line); }
+body:is([data-theme=macos], [data-theme=macos-dark]) .status-bar-field { box-shadow: none; color: var(--t-muted); }
+body:is([data-theme=macos], [data-theme=macos-dark]) .grip-field { display: none; }
+body:is([data-theme=macos], [data-theme=macos-dark]) :is(.ip-space, .ip-head, .ip-row) { color: var(--t-text); background-color: var(--t-field); }
+body:is([data-theme=macos], [data-theme=macos-dark]) :is(.ip-add, a) { color: var(--t-accent); }
+body:is([data-theme=macos], [data-theme=macos-dark]) .ip-ok { color: var(--t-good); }
+body:is([data-theme=macos], [data-theme=macos-dark]) .ip-del { color: var(--t-bad); }
+body:is([data-theme=macos], [data-theme=macos-dark]) ::-webkit-scrollbar { width: 10px; height: 10px; }
+body:is([data-theme=macos], [data-theme=macos-dark]) ::-webkit-scrollbar-thumb { background: var(--t-muted); border: 2px solid var(--t-field); border-radius: 8px; box-shadow: none; }
+body:is([data-theme=macos], [data-theme=macos-dark]) ::-webkit-scrollbar-button { display: none; }
+body:is([data-theme=macos], [data-theme=macos-dark]) dialog { color: var(--t-text); border: 1px solid var(--t-line); border-radius: 12px; padding: 12px; box-shadow: 0 16px 60px #0005; }
+body:is([data-theme=macos], [data-theme=macos-dark]) dialog::backdrop { background: #0004; }
+body[data-theme=macos-dark] .title-bar-controls button { filter: invert(1); }

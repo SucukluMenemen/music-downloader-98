@@ -5,11 +5,12 @@
 <title>Music Downloader 98</title>
 <link rel="stylesheet" href="win98.css">
 <link rel="stylesheet" href="themes.css">
+<link rel="stylesheet" href="player.css">
 </head>
 <body data-theme="win98">
 <div class="window" id="main">
-  <div class="title-bar pywebview-drag-region" ondblclick="api('toggle_maximize')">
-    <div class="title-bar-text pywebview-drag-region"><span class="app-icon">&#9835;</span> Music Downloader 98</div>
+  <div class="title-bar pywebview-drag-region" data-tauri-drag-region ondblclick="api('toggle_maximize')">
+    <div class="title-bar-text pywebview-drag-region" data-tauri-drag-region><span class="app-icon">&#9835;</span> Music Downloader 98</div>
     <div class="title-bar-controls">
       <button aria-label="Minimize" onclick="api('minimize')"></button>
       <button aria-label="Maximize" onclick="api('toggle_maximize')"></button>
@@ -29,16 +30,13 @@
     <div class="menu"><u>V</u>iew
       <div class="menu-items">
         <div onclick="tab('downloads')">Downloads</div>
+        <div data-listening onclick="tab('listen')">Library</div>
         <div onclick="tab('settings')">Settings</div>
-        <div onclick="tab('playlists')">Playlists</div>
+        <div onclick="tab('playlists')">Online playlists</div>
         <div onclick="tab('history')">History</div>
         <div onclick="tab('log')">Log</div>
         <hr>
-        <div onclick="setTheme('win98')">Theme: Windows 98</div>
-        <div onclick="setTheme('wood')">Theme: Wood</div>
-        <div onclick="setTheme('portable')">Theme: 2007 Portable</div>
-        <div onclick="setTheme('hifi')">Theme: 80s Hi-Fi</div>
-        <div onclick="setTheme('dark')">Theme: Dark</div>
+        <div id="theme-menu"></div>
       </div>
     </div>
     <div class="menu"><u>T</u>ools
@@ -49,7 +47,7 @@
         <hr>
         <div onclick="tab('library');ipodSync()">Sync to iPod (Rockbox)</div>
         <div onclick="tab('library');findDupes()">Find duplicate songs</div>
-        <div onclick="tab('library');fixLibrary()">Add volume levelling + lyrics to existing songs</div>
+        <div onclick="tab('library');fixLibrary()">Fix existing songs (albums, covers, levelling, lyrics)</div>
         <div onclick="tab('library');badFiles()">Check for bad songs (cut off, silent, fake 320)</div>
         <div onclick="tab('library');api('smart_playlists')">Rebuild smart playlists</div>
         <div onclick="tab('discover');discover()">Discover new music</div>
@@ -58,25 +56,27 @@
     <div class="menu"><u>H</u>elp
       <div class="menu-items">
         <div onclick="api('open_log')">Open log file</div>
-        <div onclick="document.getElementById('about').showModal()">About Music Downloader 98</div>
+        <div id="show-about" onclick="showAbout()">About Music Downloader 98</div>
       </div>
     </div>
   </div>
 
   <div class="toolbar">
     <label for="url">Address</label>
-    <input id="url" type="text" placeholder="Paste Spotify or YouTube Music links (track, album or playlist). Several at once? Separate them with spaces." spellcheck="false">
+    <input id="url" type="text" placeholder="Paste Spotify, Apple Music, YouTube Music or Deezer links (track, album or playlist). Several at once? Separate them with spaces." spellcheck="false">
     <button id="go" class="default">Download</button>
     <button id="single-btn" onclick="toggleSingle()">Show as one list</button>
+    <button id="retry-failed" title="Try every failed song again" onclick="api('retry_failed').then(refresh)" hidden>Retry failed</button>
     <button id="pause-all" onclick="api('pause', null, !this.dataset.on).then(refresh)">Pause all</button>
   </div>
 
   <menu role="tablist">
     <li role="tab" data-tab="downloads" aria-selected="true"><a>Downloads</a></li>
+    <li role="tab" data-tab="listen" data-listening aria-selected="false"><a>Library</a></li>
     <li role="tab" data-tab="settings"><a>Settings</a></li>
-    <li role="tab" data-tab="playlists"><a>Playlists</a></li>
+    <li role="tab" data-tab="playlists"><a>Online playlists</a></li>
     <li role="tab" data-tab="history"><a>History</a></li>
-    <li role="tab" data-tab="library"><a>iPod &amp; Library</a></li>
+    <li role="tab" data-tab="library"><a>iPod &amp; Tools</a></li>
     <li role="tab" data-tab="discover"><a>Discover</a></li>
     <li role="tab" data-tab="log"><a>Log</a></li>
   </menu>
@@ -84,15 +84,32 @@
   <div class="window-body tab-body">
     <!-- DOWNLOADS -->
     <section id="tab-downloads" class="tab-pane">
+      <div id="downloads-warning" role="alert" hidden></div>
       <div id="jobs" class="sunken scroll"></div>
+    </section>
+
+    <section id="tab-listen" class="tab-pane player-ui" aria-label="Local music library" hidden>
+      <nav id="listen-nav" aria-label="Browse your library"></nav>
+      <div id="listen-main">
+        <div id="listen-heading">
+          <div id="listen-title"></div>
+          <label id="listen-search-box"><input type="search" id="listen-search" placeholder="Search songs, artists, albums" aria-label="Search library" autocomplete="off" spellcheck="false"></label>
+        </div>
+        <div id="listen-actions"></div>
+        <div id="listen-results" tabindex="0" aria-label="Library results"></div>
+      </div>
     </section>
 
     <!-- SETTINGS -->
     <section id="tab-settings" class="tab-pane" hidden>
       <div class="scroll settings">
+        <fieldset><legend>Appearance</legend>
+          <div class="row"><label for="theme-select">Theme</label><select id="theme-select" onchange="setTheme(this.value)"></select></div>
+          <p id="storage-note" class="hint">Choose a classic skin or macOS Light / Dark. Your choice is saved on this computer.</p>
+        </fieldset>
         <fieldset>
           <legend>Download folder</legend>
-          <div class="row"><input id="s-output_dir" type="text" class="grow"><button onclick="browse()">Browse...</button><button onclick="api('open_folder')">Open</button></div>
+          <div class="row"><input id="s-output_dir" type="text" class="grow"><button id="browse-output" onclick="browse()">Browse...</button><button onclick="api('open_folder')">Open</button></div>
           <div class="row"><label for="s-quality_pref">Quality from Soulseek</label>
             <select id="s-quality_pref">
               <option value="best_mp3">Best MP3: real MP3 320, else FLAC made into MP3, else a lower real MP3</option>
@@ -127,9 +144,9 @@
           <legend>Sources (tried in this order)</legend>
           <div class="row"><input type="checkbox" id="s-use_soulseek"><label for="s-use_soulseek">1. Soulseek</label></div>
           <div class="row"><input type="checkbox" id="s-use_youtube"><label for="s-use_youtube">2. YouTube, downloaded with aria2c</label></div>
-          <div class="row"><input type="checkbox" id="s-use_frostwire"><label for="s-use_frostwire">3. FrostWire (telluride), if YouTube fails</label></div>
           <div class="row"><label>Soulseek downloads at the same time</label><input id="s-parallel_downloads" type="number" min="1" max="8" class="num">
-            <label>YouTube downloads at the same time</label><input id="s-youtube_parallel" type="number" min="1" max="8" class="num"><span class="hint">(restart to apply)</span></div>
+            <label>YouTube downloads at the same time</label><input id="s-youtube_parallel" type="number" min="1" max="8" class="num"></div>
+          <div class="row"><input type="checkbox" id="s-keep_awake"><label for="s-keep_awake">Keep the computer awake while songs are downloading</label></div>
           <div class="row"><label for="s-youtube_mp3_kbps">YouTube songs saved as</label>
             <select id="s-youtube_mp3_kbps"><option value="auto">Match YouTube's quality (recommended, never upscaled)</option><option value="128">MP3 128 kbps (smallest)</option><option value="192">MP3 192 kbps</option>
               <option value="256">MP3 256 kbps</option><option value="320">MP3 320 kbps (bigger, no better)</option></select>
@@ -145,6 +162,7 @@
             <label for="s-slsk_password">Password</label><input id="s-slsk_password" type="password" autocomplete="new-password">
             <label for="s-slsk_listen_port">Listening port</label><input id="s-slsk_listen_port" type="number" class="num">
           </div>
+          <div class="row" id="slsk-startup"><input type="checkbox" id="s-slsk_connect_on_start"><label for="s-slsk_connect_on_start">Connect when the app opens</label><span class="hint">Leave off to connect on the first download.</span></div>
           <div class="row"><label>Give up on a user who hasn't started after</label><input id="s-slsk_start_seconds" type="number" min="5" class="num"><span class="hint">s</span></div>
           <div class="row"><label>Go to YouTube after</label><input id="s-slsk_max_queued" type="number" min="1" class="num"><span class="hint">users kept the song queued</span></div>
           <div class="row"><label>Switch user if slower than</label><input id="s-slsk_min_speed_kbps" type="number" class="num"><span class="hint">KB/s (checked after 20 s; 0 = never)</span></div>
@@ -172,11 +190,12 @@
           <div class="grid">
             <label>aria2c</label><input id="s-aria2c_path" type="text" placeholder="auto">
             <label>ffmpeg</label><input id="s-ffmpeg_path" type="text" placeholder="auto">
-            <label>FrostWire telluride</label><input id="s-telluride_path" type="text">
+            <label>yt-dlp</label><input id="s-yt_dlp_path" type="text" placeholder="auto">
           </div>
           <div id="found" class="hint"></div>
-          <div class="row" id="helpers-row" hidden><button onclick="installHelpers(this)">Install missing helpers (ffmpeg, Deno)</button>
-            <span class="hint">Free programs the app needs to convert YouTube audio. Installed with Windows' winget.</span></div>
+          <div class="row" id="helpers-row" hidden><button onclick="installHelpers(this)">Install missing helpers</button>
+            <span class="hint" id="helper-hint">Free programs the app needs to convert YouTube audio.</span></div>
+          <p id="helper-result" class="hint" role="status"></p>
         </fieldset>
         <div class="row right"><button class="default" onclick="saveSettings()">OK, save</button></div>
       </div>
@@ -185,7 +204,7 @@
     <!-- PLAYLISTS -->
     <section id="tab-playlists" class="tab-pane" hidden>
       <div class="row"><label for="pl-url">Add playlist</label>
-        <input id="pl-url" type="text" class="grow" placeholder="Paste a Spotify, YouTube Music or Deezer playlist / album link">
+        <input id="pl-url" type="text" class="grow" placeholder="Paste a Spotify, Apple Music, YouTube Music or Deezer playlist / album link">
         <button class="default" onclick="addPlaylist()">Add &amp; download</button>
         <button onclick="mySpotify()">Refresh</button></div>
       <div id="my-spotify" class="grow" style="display:flex;flex-direction:column;min-height:0"></div>
@@ -220,7 +239,7 @@
         <div class="row"><button onclick="loadSmart()">Show smart playlists</button><span class="hint">Tick the ones you want built and copied to the iPod. Click a name to see its songs.</span></div>
         <div id="smart" class="smart"></div>
       </fieldset>
-      <div class="row"><button onclick="findDupes()">Find duplicate songs</button><button onclick="badFiles()">Check for bad songs</button><button onclick="fixLibrary()">Add volume levelling + lyrics to existing songs</button>
+      <div class="row"><button onclick="findDupes()">Find duplicate songs</button><button onclick="badFiles()">Check for bad songs</button><button onclick="fixLibrary()" title="Fills in missing album names, makes huge covers small for the iPod, adds volume levelling and lyrics">Fix existing songs</button>
         <span id="tool-state" class="hint grow"></span><button id="tool-stop" class="small" onclick="api('tool_cancel')" hidden>Stop</button></div>
       <div id="dupes" class="sunken scroll"><div class="empty">Find duplicate songs, or check for bad ones (cut off, silent, or a "320 kbps" file that is really 128).</div></div>
     </section>
@@ -236,11 +255,25 @@
 
     <!-- LOG -->
     <section id="tab-log" class="tab-pane" hidden>
-      <div class="row log-tools"><button onclick="copyLog(this)">Copy log</button><button onclick="api('open_log')">Open log file</button><span class="hint">You can also select text below and press Ctrl+C.</span></div>
+      <div class="row log-tools"><button onclick="copyLog(this)">Copy log</button><button onclick="api('open_log')">Open log file</button><span class="hint">You can also select text below and press <span id="copy-shortcut">Ctrl+C</span>.</span></div>
       <pre id="log" class="sunken scroll"></pre>
     </section>
   </div>
 
+  <div id="player" class="player-ui" aria-label="Music player" role="region" hidden>
+    <div id="player-art-bg"></div>
+    <div id="player-top"></div>
+    <div id="player-current"></div>
+    <div id="player-center">
+      <div id="player-buttons"></div>
+      <div id="player-timeline">
+        <time id="elapsed">0:00</time>
+        <input id="seek" type="range" min="0" value="0" max="1" step="0.1" aria-label="Seek">
+        <time id="duration">0:00</time>
+      </div>
+    </div>
+    <div id="player-options"></div>
+  </div>
   <div class="status-bar">
     <p class="status-bar-field" id="sb-main">Ready</p>
     <p class="status-bar-field speed-field"><span>Speed:</span><span class="progress speed-bar"><span id="sb-speed-bar"></span></span><span id="sb-speed-text">Idle</span></p>
@@ -249,16 +282,38 @@
   </div>
 </div>
 
-<dialog id="about" class="window">
-  <div class="title-bar"><div class="title-bar-text">About Music Downloader 98</div>
-    <div class="title-bar-controls"><button aria-label="Close" onclick="this.closest('dialog').close()"></button></div></div>
-  <div class="window-body">
-    <p><b>Music Downloader 98</b></p>
-    <p>Paste a Spotify or YouTube Music link. Each song is looked for on Soulseek first, then YouTube (aria2c), then FrostWire.</p>
-    <div class="row right"><button class="default" onclick="this.closest('dialog').close()">OK</button></div>
+<aside id="up-next" class="player-ui" aria-label="Playback queue" hidden></aside>
+<div id="song-menu" class="player-ui" hidden></div>
+<dialog id="mix-dialog" class="player-ui"></dialog>
+<div id="listen-message" class="player-ui" role="status" hidden></div>
+
+<dialog id="about" class="player-ui p-sheet" aria-labelledby="about-title">
+  <div class="p-dialog-head">
+    <div id="about-symbol" aria-hidden="true"></div>
+    <div class="p-truncate"><h2 id="about-title">Music Downloader 98</h2><div id="about-version">Desktop edition</div></div>
+    <button class="p-icon" data-dismiss type="button" aria-label="Close"></button>
   </div>
+  <div class="p-switch" role="group" aria-label="About this app">
+    <button type="button" data-info="overview" aria-pressed="true">Overview</button>
+    <button type="button" data-info="keys" aria-pressed="false">Shortcuts</button>
+    <button type="button" data-info="tools" aria-pressed="false">Components</button>
+  </div>
+  <div id="about-details"></div>
+  <div class="p-form-footer">
+    <button class="p-text" type="button" id="about-project">GitHub project</button>
+    <button class="p-text" type="button" id="about-copy">Copy app info</button>
+    <button class="p-text p-primary" type="button" id="about-done">Done</button>
+  </div>
+  <div id="about-message" role="status"></div>
 </dialog>
 
+<script src="bridge.js"></script>
+<script src="themes.js"></script>
 <script src="app.js"></script>
+<script src="play-queue.js"></script>
+<script src="listen-ui.js"></script>
+<script src="about.js"></script>
+<script src="library.js"></script>
+<script src="player.js"></script>
 </body>
 </html>
