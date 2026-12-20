@@ -70,6 +70,13 @@ try {
         # Never ship smoke commands or test-created portable settings.
         Copy-Item $normal $exe -Force
         if (Test-Path (Join-Path $stage 'Data')) { Remove-Item (Join-Path $stage 'Data') -Recurse -Force }
+        # The test run's browser data; WebView2 lets go of it a moment after the app closes.
+        $web = "$exe.WebView2"
+        for ($i = 0; (Test-Path $web) -and $i -lt 60; $i++) {
+            Remove-Item $web -Recurse -Force -ErrorAction SilentlyContinue
+            if (Test-Path $web) { Start-Sleep -Milliseconds 500 }
+        }
+        if (Test-Path $web) { throw 'The test browser data could not be removed from the package.' }
         $zip = Join-Path $dist ('MusicDownloader98-' + $variant + '.zip')
         Compress-Archive -Path $stage -DestinationPath $zip -Force
         Write-Host "Built $zip"
